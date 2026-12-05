@@ -53,6 +53,21 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 | Command | Description |
 |---------|-------------|
 | `make download_all_datasets` | Create `datasets/` if needed and download all datasets |
+| `make tests` | Run the pytest suite with coverage for `models`, `monitoring`, and `api` |
+| `make format` | Format code with ruff |
+| `make lint` | Run ruff + docstring coverage checks |
+| `make docstrings` | Check docstring coverage (interrogate) |
+| `make check-all` | Run format, lint, docstrings, and tests |
+
+## Running tests
+
+After `uv sync`, from the repository root:
+
+```bash
+make tests
+```
+
+This runs pytest under `tests/` and prints a terminal coverage report (`--cov-report=term-missing`) for `models`, `monitoring`, and `api`.
 
 ## Development notes
 
