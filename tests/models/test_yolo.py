@@ -1,4 +1,4 @@
-"""Tests for models.yolo.YoloModel (Ultralytics mocked)."""
+"""Tests for models.architectures.yolo.YoloModel (Ultralytics mocked)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from models.yolo import YoloModel, _YOLO_VARIANTS
+from models.architectures.yolo import _YOLO_VARIANTS, YoloModel
 
 
 @pytest.fixture
@@ -82,6 +82,14 @@ class TestYoloApiDelegation:
             data="data.yaml", epochs=3, imgsz=320, batch=8
         )
         instance.predict.assert_called_once_with(source="img.jpg", conf=0.5)
+
+    def test_val_and_export_delegate(self, mock_yolo_cls):
+        _, instance = mock_yolo_cls
+        model = YoloModel(variant="yolov8n")
+        model.val(split="test")
+        model.export(format="onnx")
+        instance.val.assert_called_once_with(split="test")
+        instance.export.assert_called_once_with(format="onnx")
 
 
 class TestYoloSaveLoad:

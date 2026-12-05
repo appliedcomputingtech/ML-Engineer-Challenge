@@ -1,9 +1,11 @@
-"""Model classes for training and inference."""
+"""Model package: architectures, data loaders, and training."""
 
-from models.base import ClassifierModel
-from models.efficientnet import EfficientNetModel
-from models.resnet import ResNetModel
-from models.yolo import YoloModel
+from models.architectures import (
+    ClassifierModel,
+    EfficientNetModel,
+    ResNetModel,
+    YoloModel,
+)
 
 __all__ = [
     "ClassifierModel",

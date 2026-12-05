@@ -1,0 +1,59 @@
+# ResNet-50 on CIFAR-100 (head-only fine-tune)
+experiment:
+  name: resnet50_cifar100_head_only
+  output_dir: models/artifacts/resnet50_cifar100_head_only
+  seed: 42
+  device: auto
+  deterministic: true
+
+model:
+  architecture: resnet
+  variant: resnet50
+  # num_classes inferred from dataset when omitted
+  pretrained: true
+  weights_path: null
+  freeze:
+    backbone: true
+    except_last_n: null
+    unfreeze_modules: []
+
+data:
+  train_dataset:
+    name: cifar100
+    root: datasets/cifar-100-python
+    split: train
+  val_dataset:
+    name: cifar100
+    root: datasets/cifar-100-python
+    split: test   # CIFAR-100 has no official val; use test as val
+  image_size: 224
+  num_workers: 4
+  transforms:
+    recipe: cifar100_classify  # configs/transforms/cifar100_classify.yml
+
+train:
+  epochs: 20
+  batch_size: 64
+  optimizer:
+    name: adamw
+    lr: 0.001
+    weight_decay: 0.01
+  scheduler:
+    name: cosine          # cosine | step | plateau | none
+    warmup_epochs: 2
+    eta_min: 0.00001
+  mixed_precision:
+    enabled: true
+    dtype: float16        # float16 | bfloat16
+  grad_clip:
+    enabled: true
+    max_norm: 1.0
+  loss: cross_entropy
+  early_stopping:
+    patience: 5
+    monitor: val_accuracy
+    mode: max
+
+logging:
+  log_every_n_steps: 50
+  save_best_only: true

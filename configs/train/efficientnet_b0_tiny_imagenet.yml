@@ -1,0 +1,57 @@
+# EfficientNet-B0 on Tiny ImageNet (head-only fine-tune)
+experiment:
+  name: efficientnet_b0_tiny_imagenet
+  output_dir: models/artifacts/efficientnet_b0_tiny_imagenet
+  seed: 42
+  device: auto
+  deterministic: true
+
+model:
+  architecture: efficientnet
+  variant: efficientnet_b0
+  num_classes: 200
+  pretrained: true
+  freeze:
+    backbone: true
+    except_last_n: null
+    unfreeze_modules: []
+
+data:
+  train_dataset:
+    name: tiny_imagenet
+    root: datasets/tiny-imagenet-200/tiny-imagenet-200
+    split: train
+  val_dataset:
+    name: tiny_imagenet
+    root: datasets/tiny-imagenet-200/tiny-imagenet-200
+    split: val
+  image_size: 224
+  num_workers: 4
+  transforms:
+    recipe: imagenet_classify  # configs/transforms/imagenet_classify.yml
+
+train:
+  epochs: 30
+  batch_size: 64
+  optimizer:
+    name: adamw
+    lr: 0.0003
+    weight_decay: 0.01
+  scheduler:
+    name: cosine
+    warmup_epochs: 3
+    eta_min: 0.000001
+  mixed_precision:
+    enabled: true
+    dtype: float16
+  grad_clip:
+    enabled: true
+    max_norm: 1.0
+  early_stopping:
+    patience: 7
+    monitor: val_accuracy
+    mode: max
+
+logging:
+  log_every_n_steps: 50
+  save_best_only: true

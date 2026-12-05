@@ -8,7 +8,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from models.base import ClassifierModel, Device
+from models.architectures.base import ClassifierModel, Device
 
 
 class TinyBackbone(nn.Module):

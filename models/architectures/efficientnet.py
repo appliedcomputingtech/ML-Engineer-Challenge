@@ -1,33 +1,33 @@
-"""ResNet classification model (torchvision)."""
+"""EfficientNet classification model (torchvision)."""
 
 from __future__ import annotations
 
 import torch.nn as nn
 from torchvision import models
 
-from models.base import ClassifierModel, Device
+from models.architectures.base import ClassifierModel, Device
 
-_RESNET_BUILDERS = {
-    "resnet18": models.resnet18,
-    "resnet34": models.resnet34,
-    "resnet50": models.resnet50,
-    "resnet101": models.resnet101,
-    "resnet152": models.resnet152,
+_EFFICIENTNET_BUILDERS = {
+    "efficientnet_b0": models.efficientnet_b0,
+    "efficientnet_b1": models.efficientnet_b1,
+    "efficientnet_b2": models.efficientnet_b2,
+    "efficientnet_b3": models.efficientnet_b3,
+    "efficientnet_b4": models.efficientnet_b4,
 }
 
 
-class ResNetModel(ClassifierModel):
-    """ResNet classifier.
+class EfficientNetModel(ClassifierModel):
+    """EfficientNet classifier.
 
     Example:
-        model = ResNetModel(variant="resnet50", num_classes=200, pretrained=True)
-        model.freeze_except_last_n(2)
+        model = EfficientNetModel(variant="efficientnet_b0", num_classes=100)
+        model.freeze_backbone()
         logits = model(images)
     """
 
     def __init__(
         self,
-        variant: str = "resnet50",
+        variant: str = "efficientnet_b0",
         num_classes: int = 1000,
         pretrained: bool = True,
         weights_path: str | None = None,
@@ -35,10 +35,10 @@ class ResNetModel(ClassifierModel):
         freeze_backbone: bool = False,
         freeze_except_last_n: int | None = None,
     ):
-        """Build a ResNet with a custom classification head.
+        """Build an EfficientNet with a custom classification head.
 
         Args:
-            variant: One of resnet18/34/50/101/152.
+            variant: One of efficientnet_b0..b4.
             num_classes: Number of output classes.
             pretrained: Use ImageNet weights when ``weights_path`` is unset.
             weights_path: Optional checkpoint to load after construction.
@@ -48,19 +48,19 @@ class ResNetModel(ClassifierModel):
         """
         super().__init__(device=device)
 
-        if variant not in _RESNET_BUILDERS:
+        if variant not in _EFFICIENTNET_BUILDERS:
             raise ValueError(
-                f"Unknown ResNet variant '{variant}'. "
-                f"Choose from {list(_RESNET_BUILDERS)}"
+                f"Unknown EfficientNet variant '{variant}'. "
+                f"Choose from {list(_EFFICIENTNET_BUILDERS)}"
             )
 
         self.variant = variant
         self.num_classes = num_classes
 
         weights = "DEFAULT" if pretrained and weights_path is None else None
-        backbone = _RESNET_BUILDERS[variant](weights=weights)
-        in_features = backbone.fc.in_features
-        backbone.fc = nn.Linear(in_features, num_classes)
+        backbone = _EFFICIENTNET_BUILDERS[variant](weights=weights)
+        in_features = backbone.classifier[1].in_features
+        backbone.classifier[1] = nn.Linear(in_features, num_classes)
         self.backbone = backbone
 
         if weights_path is not None:
@@ -75,8 +75,8 @@ class ResNetModel(ClassifierModel):
 
     @property
     def head(self) -> nn.Module:
-        """Final fully connected classification layer."""
-        return self.backbone.fc
+        """Classification head (``backbone.classifier``)."""
+        return self.backbone.classifier
 
     def forward(self, x):
         """Return class logits for input batch ``x``."""

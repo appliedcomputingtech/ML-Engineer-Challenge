@@ -1,0 +1,45 @@
+# CIFAR-100 classification transforms (upsample small images to model input size).
+# Reference from a train config as:
+#   data:
+#     transforms:
+#       recipe: cifar100_classify
+
+image_size: 224
+
+normalize:
+  mean: [0.5071, 0.4867, 0.4408]
+  std: [0.2675, 0.2565, 0.2761]
+
+train:
+  - Resize:
+      height: $IMAGE_SIZE
+      width: $IMAGE_SIZE
+  - PadIfNeeded:
+      min_height: $IMAGE_SIZE
+      min_width: $IMAGE_SIZE
+      border_mode: 0
+  - Affine:
+      translate_percent: {x: [-0.0625, 0.0625], y: [-0.0625, 0.0625]}
+      scale: [0.9, 1.1]
+      rotate: [-15, 15]
+      p: 0.5
+  - HorizontalFlip:
+      p: 0.5
+  - CoarseDropout:
+      num_holes_range: [1, 1]
+      hole_height_range: [8, 8]
+      hole_width_range: [8, 8]
+      p: 0.25
+  - Normalize:
+      mean: [0.5071, 0.4867, 0.4408]
+      std: [0.2675, 0.2565, 0.2761]
+  - ToTensorV2: {}
+
+val:
+  - Resize:
+      height: $IMAGE_SIZE
+      width: $IMAGE_SIZE
+  - Normalize:
+      mean: [0.5071, 0.4867, 0.4408]
+      std: [0.2675, 0.2565, 0.2761]
+  - ToTensorV2: {}

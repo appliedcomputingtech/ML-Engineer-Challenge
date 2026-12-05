@@ -1,4 +1,4 @@
-"""Tests for models.efficientnet.EfficientNetModel."""
+"""Tests for models.architectures.efficientnet.EfficientNetModel."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 import torch
 from torchvision import models as tv_models
 
-from models.efficientnet import EfficientNetModel
+from models.architectures.efficientnet import EfficientNetModel
 
 
 @pytest.fixture
@@ -106,7 +106,7 @@ class TestEfficientNetWeights:
             return tv_models.efficientnet_b0(weights=None)
 
         with patch.dict(
-            "models.efficientnet._EFFICIENTNET_BUILDERS",
+            "models.architectures.efficientnet._EFFICIENTNET_BUILDERS",
             {"efficientnet_b0": tracking_builder},
         ):
             EfficientNetModel(
@@ -126,7 +126,7 @@ class TestEfficientNetWeights:
             return tv_models.efficientnet_b0(weights=None)
 
         with patch.dict(
-            "models.efficientnet._EFFICIENTNET_BUILDERS",
+            "models.architectures.efficientnet._EFFICIENTNET_BUILDERS",
             {"efficientnet_b0": tracking_builder},
         ):
             EfficientNetModel(

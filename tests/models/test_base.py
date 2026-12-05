@@ -1,14 +1,22 @@
-"""Tests for models.base.ClassifierModel."""
+"""Tests for models.architectures.base.ClassifierModel."""
 
 from __future__ import annotations
 
 import pytest
 import torch
 
+from models.architectures.base import ClassifierModel
 from tests.models.conftest import TinyClassifier
 
 
 class TestClassifierModelBasics:
+    def test_abstract_forward_and_head_require_subclass(self):
+        model = ClassifierModel(device="cpu")
+        with pytest.raises(NotImplementedError):
+            model.forward(torch.zeros(1, 3, 8, 8))
+        with pytest.raises(NotImplementedError):
+            _ = model.head
+
     def test_forward_output_shape(self, tiny_classifier, sample_batch):
         logits = tiny_classifier(sample_batch)
         assert logits.shape == (2, 5)

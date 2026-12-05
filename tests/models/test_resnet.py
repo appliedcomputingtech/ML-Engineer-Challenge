@@ -1,4 +1,4 @@
-"""Tests for models.resnet.ResNetModel."""
+"""Tests for models.architectures.resnet.ResNetModel."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 import torch
 from torchvision import models as tv_models
 
-from models.resnet import ResNetModel
+from models.architectures.resnet import ResNetModel
 
 
 @pytest.fixture
@@ -101,7 +101,10 @@ class TestResNetWeights:
             calls.append(weights)
             return tv_models.resnet18(weights=None)
 
-        with patch.dict("models.resnet._RESNET_BUILDERS", {"resnet18": tracking_builder}):
+        with patch.dict(
+            "models.architectures.resnet._RESNET_BUILDERS",
+            {"resnet18": tracking_builder},
+        ):
             ResNetModel(
                 variant="resnet18",
                 num_classes=10,
@@ -118,7 +121,10 @@ class TestResNetWeights:
             calls.append(weights)
             return tv_models.resnet18(weights=None)
 
-        with patch.dict("models.resnet._RESNET_BUILDERS", {"resnet18": tracking_builder}):
+        with patch.dict(
+            "models.architectures.resnet._RESNET_BUILDERS",
+            {"resnet18": tracking_builder},
+        ):
             ResNetModel(variant="resnet18", num_classes=10, pretrained=True)
 
         assert calls == ["DEFAULT"]

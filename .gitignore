@@ -239,8 +239,8 @@ secrets/
 logs/
 *.log
 
-# Datasets (Tiny ImageNet + generic)
-data/
+# Datasets (repo-root only; do not ignore models/data/ package code)
+/data/
 datasets/
 tiny-imagenet-200/
 tiny-imagenet-200.zip

@@ -1,6 +1,6 @@
 # ML Engineer Challenge
 
-.PHONY: download_all_datasets lint format docstrings tests check-all
+.PHONY: download_all_datasets lint format docstrings tests check-all train
 
 download_all_datasets: ## Create datasets/ (if needed) and download all datasets
 	mkdir -p datasets
@@ -18,6 +18,10 @@ docstrings: ## Check docstring coverage (interrogate)
 
 tests: ## Run the pytest suite with coverage
 	uv run pytest tests/ -v --cov=models --cov=monitoring --cov=api --cov-report=term-missing
+
+train: ## Train from a YAML config (CONFIG=configs/train/....yml)
+	@if [ -z "$(CONFIG)" ]; then echo "Usage: make train CONFIG=configs/train/resnet50_cifar100.yml"; exit 1; fi
+	uv run python -m models.train --config $(CONFIG)
 
 check-all: ## Run format, lint, docstrings, and tests
 	$(MAKE) format
