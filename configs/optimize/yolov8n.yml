@@ -1,4 +1,5 @@
-# Export / quantize a YOLO checkpoint (requires a YOLO data YAML for int8)
+# Export / quantize YOLOv8n.
+# weights_path: null (or omitted) → <output_dir>/best.pt if present, else pretrained.
 experiment:
   name: yolov8n_optimize
   output_dir: models/artifacts/yolov8n_detection
@@ -6,7 +7,8 @@ experiment:
 model:
   architecture: yolo
   variant: yolov8n
-  weights_path: models/artifacts/yolov8n_detection/best.pt
+  # null → <output_dir>/best.pt if present, else Ultralytics pretrained weights
+  weights_path: null
 
 export:
   formats: [onnx, onnx_int8, engine_fp16, engine_int8]
@@ -15,7 +17,7 @@ export:
   opset: 18
 
 calibration:
-  # Ultralytics data YAML used for INT8 calibration
+  # Built by: python scripts/download_datasets.py --dataset coco_sample --data-dir datasets
   yolo_data_yaml: datasets/coco-sample/data.yaml
   max_batches: 50
 

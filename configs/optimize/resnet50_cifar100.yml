@@ -1,4 +1,5 @@
-# Export / quantize ResNet-50 CIFAR-100 checkpoint
+# Export / quantize ResNet-50 (CIFAR-100 head size).
+# weights_path: null (or omitted) → <output_dir>/best.pt if present, else pretrained.
 experiment:
   name: resnet50_cifar100_optimize
   output_dir: models/artifacts/resnet50_cifar100_head_only
@@ -7,7 +8,8 @@ model:
   architecture: resnet
   variant: resnet50
   num_classes: 100
-  weights_path: models/artifacts/resnet50_cifar100_head_only/best.pt
+  # null → <output_dir>/best.pt if present, else ImageNet pretrained + fresh head
+  weights_path: null
 
 export:
   formats: [onnx, onnx_int8, engine_fp16, engine_int8]

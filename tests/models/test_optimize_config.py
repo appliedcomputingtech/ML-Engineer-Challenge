@@ -68,7 +68,7 @@ def test_load_optimize_config_requires_calib_dataset_for_int8(tmp_path: Path):
         load_optimize_config(path)
 
 
-def test_load_optimize_config_missing_weights(tmp_path: Path):
+def test_load_optimize_config_missing_weights_file(tmp_path: Path):
     cfg = {
         "experiment": {"name": "opt", "output_dir": str(tmp_path / "out")},
         "model": {
@@ -82,6 +82,60 @@ def test_load_optimize_config_missing_weights(tmp_path: Path):
     path = _write_optimize_yaml(tmp_path / "opt.yml", cfg)
     with pytest.raises(FileNotFoundError, match="weights_path"):
         load_optimize_config(path)
+
+
+def test_load_optimize_config_omitted_weights_uses_pretrained(tmp_path: Path):
+    cfg = {
+        "experiment": {"name": "opt", "output_dir": str(tmp_path / "out")},
+        "model": {
+            "architecture": "efficientnet",
+            "variant": "efficientnet_b0",
+            "num_classes": 10,
+        },
+        "export": {"formats": ["onnx"]},
+    }
+    path = _write_optimize_yaml(tmp_path / "opt.yml", cfg)
+    loaded = load_optimize_config(path)
+    assert isinstance(loaded, ClassifyOptimizeConfig)
+    assert loaded.model.weights_path is None
+
+
+def test_load_optimize_config_omitted_weights_prefers_output_best_pt(
+    tmp_path: Path,
+):
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    best = out_dir / "best.pt"
+    best.write_bytes(b"ckpt")
+    cfg = {
+        "experiment": {"name": "opt", "output_dir": str(out_dir)},
+        "model": {
+            "architecture": "resnet",
+            "variant": "resnet18",
+            "num_classes": 10,
+        },
+        "export": {"formats": ["onnx"]},
+    }
+    path = _write_optimize_yaml(tmp_path / "opt.yml", cfg)
+    loaded = load_optimize_config(path)
+    assert isinstance(loaded, ClassifyOptimizeConfig)
+    assert loaded.model.weights_path == str(best.resolve())
+
+
+def test_load_optimize_config_null_weights_uses_pretrained(tmp_path: Path):
+    cfg = {
+        "experiment": {"name": "yolo_opt", "output_dir": str(tmp_path / "out")},
+        "model": {
+            "architecture": "yolo",
+            "variant": "yolov8n",
+            "weights_path": None,
+        },
+        "export": {"formats": ["onnx"]},
+    }
+    path = _write_optimize_yaml(tmp_path / "opt.yml", cfg)
+    loaded = load_optimize_config(path)
+    assert isinstance(loaded, DetectOptimizeConfig)
+    assert loaded.model.weights_path is None
 
 
 def test_load_optimize_config_yolo_requires_data_yaml_for_int8(tmp_path: Path):

@@ -40,11 +40,15 @@ class OptimizeExperimentConfig:
 
 @dataclass
 class OptimizeModelConfig:
-    """Model to export."""
+    """Model to export.
+
+    When ``weights_path`` is ``None``, exporters load ImageNet / Ultralytics
+    pretrained weights for ``variant`` (classifiers still use ``num_classes``).
+    """
 
     architecture: str
     variant: str
-    weights_path: str
+    weights_path: str | None = None
     num_classes: int | None = None
 
 
@@ -164,14 +168,26 @@ def _parse_tensorrt(trt_raw: dict[str, Any]) -> TensorRTConfig:
     return TensorRTConfig(workspace_gb=float(trt_raw.get("workspace_gb", 4.0)))
 
 
-def _parse_weights(model_raw: dict[str, Any]) -> Path:
+def _parse_weights(
+    model_raw: dict[str, Any], *, output_dir: str
+) -> str | None:
+    """Return a resolved checkpoint path, or ``None`` for pretrained defaults.
+
+    Resolution order:
+    1. Explicit ``weights_path`` (must exist).
+    2. If omitted/``null``: ``<output_dir>/best.pt`` when present (post-train).
+    3. Otherwise ``None`` → exporters load pretrained defaults.
+    """
     weights_path = model_raw.get("weights_path")
-    if not weights_path:
-        raise ValueError("model.weights_path is required")
+    if weights_path is None or weights_path == "":
+        auto_best = Path(output_dir) / "best.pt"
+        if auto_best.exists():
+            return str(auto_best.resolve())
+        return None
     weights = Path(str(weights_path))
     if not weights.exists():
         raise FileNotFoundError(f"model.weights_path not found: {weights}")
-    return weights.resolve()
+    return str(weights.resolve())
 
 
 def _parse_classify_calibration(
@@ -283,9 +299,9 @@ def load_optimize_config(path: str | Path) -> OptimizeConfig:
         if not variant.endswith(".pt"):
             raise ValueError(f"Unknown YOLO variant '{variant}'")
 
-    weights = _parse_weights(model_raw)
     export = _parse_export(export_raw)
     experiment = _parse_experiment(exp_raw, config_path)
+    weights_path = _parse_weights(model_raw, output_dir=experiment.output_dir)
     tensorrt = _parse_tensorrt(trt_raw)
 
     if architecture in _CLASSIFY_ARCHITECTURES:
@@ -300,7 +316,7 @@ def load_optimize_config(path: str | Path) -> OptimizeConfig:
             model=OptimizeModelConfig(
                 architecture=architecture,
                 variant=variant,
-                weights_path=str(weights),
+                weights_path=weights_path,
                 num_classes=num_classes,
             ),
             export=export,
@@ -314,7 +330,7 @@ def load_optimize_config(path: str | Path) -> OptimizeConfig:
         model=OptimizeModelConfig(
             architecture=architecture,
             variant=variant,
-            weights_path=str(weights),
+            weights_path=weights_path,
             num_classes=(
                 int(model_raw["num_classes"])
                 if model_raw.get("num_classes") is not None

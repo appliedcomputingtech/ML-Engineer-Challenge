@@ -1,1 +1,7 @@
 experiment,model_type,variant,artifact,export_dir,image_size,batch_size,size_mb,latency_ms_cpu,latency_ms_gpu,latency_error
+efficientnet_b0_tiny_imagenet_optimize,efficientnet,efficientnet_b0,model.onnx,models/artifacts/efficientnet_b0_tiny_imagenet/export,224,1,0.6951513290405273,13.039317011134699,,gpu: CUDAExecutionProvider is not available in onnxruntime
+efficientnet_b0_tiny_imagenet_optimize,efficientnet,efficientnet_b0,model_int8.onnx,models/artifacts/efficientnet_b0_tiny_imagenet/export,224,1,4.939719200134277,42.47284898883663,,gpu: CUDAExecutionProvider is not available in onnxruntime
+resnet50_cifar100_optimize,resnet,resnet50,model.onnx,models/artifacts/resnet50_cifar100_head_only/export,224,1,0.24911880493164062,54.31460600811988,,gpu: CUDAExecutionProvider is not available in onnxruntime
+resnet50_cifar100_optimize,resnet,resnet50,model_int8.onnx,models/artifacts/resnet50_cifar100_head_only/export,224,1,22.888893127441406,63.11045598704368,,gpu: CUDAExecutionProvider is not available in onnxruntime
+yolov8n_optimize,yolo,yolov8n,model.onnx,models/artifacts/yolov8n_detection/export,640,1,12.255767822265625,85.46307601500303,,gpu: CUDAExecutionProvider is not available in onnxruntime
+yolov8n_optimize,yolo,yolov8n,model_int8.onnx,models/artifacts/yolov8n_detection/export,640,1,3.517167091369629,143.75944001949392,,gpu: CUDAExecutionProvider is not available in onnxruntime

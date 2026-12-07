@@ -30,6 +30,8 @@ uv run python scripts/download_datasets.py --dataset cifar100 --data-dir dataset
 
 Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_images`, `all`.
 
+`coco_sample` downloads COCO val2017 + annotations, keeps a 1000-image subset with YOLO labels, and writes `datasets/coco-sample/data.yaml` for YOLO INT8 calibration.
+
 ## Project layout
 
 ```text
@@ -140,11 +142,15 @@ Legacy scalars still work: `amp: true` and `grad_clip: 1.0`.
 
 ## Optimization (export / quantization)
 
-Typical flow after training:
+Typical flow (pretrained weights if `weights_path` is omitted; use a trained checkpoint when available):
 
 ```bash
+# Optional training for classifiers:
 make train CONFIG=configs/train/efficientnet_b0_tiny_imagenet.yml
+
 make optimize CONFIG=configs/optimize/efficientnet_b0_tiny_imagenet.yml
+make optimize CONFIG=configs/optimize/resnet50_cifar100.yml
+make optimize CONFIG=configs/optimize/yolov8n.yml
 make benchmarks
 ```
 
@@ -156,7 +162,7 @@ make optimize CONFIG=configs/optimize/efficientnet_b0_tiny_imagenet.yml
 uv run python -m models.optimize --config configs/optimize/efficientnet_b0_tiny_imagenet.yml
 ```
 
-The optimize config points at a trained `weights_path` and a **calibration** dataset (classifiers) or `yolo_data_yaml` (YOLO) used for static INT8. Artifacts are written under `<output_dir>/export/`:
+If `model.weights_path` is omitted or `null`, optimize first looks for `<output_dir>/best.pt` (so a prior `make train` is picked up automatically). If that file is missing, it loads **pretrained** defaults (ImageNet backbone + task-sized head for classifiers; Ultralytics variant weights for YOLO). You can still set `weights_path` explicitly to any checkpoint. Calibration still needs a dataset (classifiers) or `yolo_data_yaml` (YOLO, from `coco_sample`). Artifacts are written under `<output_dir>/export/`:
 
 - `model.onnx` — fp32 ONNX
 - `model_int8.onnx` — ORT static INT8 (classifiers) or Ultralytics INT8 ONNX (YOLO)

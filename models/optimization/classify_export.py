@@ -31,12 +31,17 @@ from models.optimization.tensorrt_utils import (
 
 
 def load_classifier(config: ClassifyOptimizeConfig, device: torch.device):
-    """Load a trained classifier from ``config.model.weights_path``."""
+    """Load a classifier checkpoint, or ImageNet pretrained when unset.
+
+    When ``config.model.weights_path`` is ``None``, builds the architecture with
+    torchvision ImageNet weights and a fresh head of size ``num_classes``.
+    """
+    weights_path = config.model.weights_path
     common = {
         "variant": config.model.variant,
         "num_classes": int(config.model.num_classes),
-        "pretrained": False,
-        "weights_path": config.model.weights_path,
+        "pretrained": weights_path is None,
+        "weights_path": weights_path,
         "device": device,
     }
     if config.model.architecture == "resnet":
@@ -187,7 +192,9 @@ def export_classifier(config: ClassifyOptimizeConfig) -> ExportResult:
         skipped=skipped,
         metrics=metrics,
         tensorrt=trt_meta,
-        source_checkpoint=config.model.weights_path,
+        source_checkpoint=(
+            config.model.weights_path or f"pretrained:{config.model.variant}"
+        ),
         model_type=config.model.architecture,
         image_size=config.export.image_size,
         batch_size=config.export.batch_size,

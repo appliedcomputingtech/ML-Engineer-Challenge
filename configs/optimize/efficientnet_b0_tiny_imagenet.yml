@@ -1,4 +1,5 @@
-# Export / quantize EfficientNet-B0 Tiny ImageNet checkpoint
+# Export / quantize EfficientNet-B0 (Tiny ImageNet head size).
+# weights_path: null (or omitted) → <output_dir>/best.pt if present, else pretrained.
 experiment:
   name: efficientnet_b0_tiny_imagenet_optimize
   output_dir: models/artifacts/efficientnet_b0_tiny_imagenet
@@ -7,7 +8,8 @@ model:
   architecture: efficientnet
   variant: efficientnet_b0
   num_classes: 200
-  weights_path: models/artifacts/efficientnet_b0_tiny_imagenet/best.pt
+  # null → <output_dir>/best.pt if present, else ImageNet pretrained + fresh head
+  weights_path: null
 
 export:
   formats: [onnx, onnx_int8, engine_fp16, engine_int8]

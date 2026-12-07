@@ -27,10 +27,41 @@ def _copy_if_needed(src: Path, dest: Path) -> Path:
     return dest
 
 
+def _filter_export_matches(
+    matches: list[Path],
+    *,
+    name_includes: str | None,
+    name_excludes: tuple[str, ...],
+) -> list[Path]:
+    """Filter candidate export files by basename substrings."""
+    filtered: list[Path] = []
+    for path in matches:
+        name = path.name.lower()
+        if name_includes is not None and name_includes.lower() not in name:
+            continue
+        if any(token.lower() in name for token in name_excludes):
+            continue
+        filtered.append(path)
+    return filtered
+
+
 def resolve_export_path(
-    result: Any, fallback_dir: Path, suffixes: tuple[str, ...]
+    result: Any,
+    fallback_dirs: Path | list[Path],
+    suffixes: tuple[str, ...],
+    *,
+    name_includes: str | None = None,
+    name_excludes: tuple[str, ...] = (),
 ) -> Path:
-    """Normalize Ultralytics export return value to an existing path."""
+    """Normalize Ultralytics export return value to an existing path.
+
+    When Ultralytics returns a missing/relative path, search ``fallback_dirs``
+    for matching suffixes. Use ``name_includes`` / ``name_excludes`` so FP32
+    ONNX does not pick up ``*int8*.onnx`` left in the working directory.
+    """
+    dirs = (
+        [fallback_dirs] if isinstance(fallback_dirs, Path) else list(fallback_dirs)
+    )
     candidates: list[Path] = []
     if isinstance(result, (str, Path)):
         candidates.append(Path(result))
@@ -38,17 +69,31 @@ def resolve_export_path(
         candidates.extend(Path(item) for item in result)
 
     for path in candidates:
-        if path.exists():
-            return path
+        if not path.exists():
+            continue
+        matched = _filter_export_matches(
+            [path],
+            name_includes=name_includes,
+            name_excludes=name_excludes,
+        )
+        if matched:
+            return matched[0]
 
-    for suffix in suffixes:
-        matches = sorted(fallback_dir.glob(f"*{suffix}"))
-        if matches:
-            return matches[-1]
+    for directory in dirs:
+        for suffix in suffixes:
+            matches = _filter_export_matches(
+                sorted(directory.glob(f"*{suffix}")),
+                name_includes=name_includes,
+                name_excludes=name_excludes,
+            )
+            if matches:
+                # Prefer newest mtime when several exports share a directory.
+                return max(matches, key=lambda path: path.stat().st_mtime)
 
+    searched = ", ".join(str(path) for path in dirs) or "(none)"
     raise FileNotFoundError(
         f"Ultralytics export finished but no file with suffixes {suffixes} "
-        f"was found under {fallback_dir}"
+        f"was found under {searched}"
     )
 
 
@@ -70,7 +115,23 @@ def export_yolo(config: DetectOptimizeConfig) -> ExportResult:
     skipped: dict[str, str] = {}
     metrics: dict = {"files": {}}
 
-    weights_parent = Path(config.model.weights_path).resolve().parent
+    # Ultralytics writes exports next to the checkpoint; pretrained defaults land
+    # in CWD. Search both locations, and exclude int8 names for FP32 picks.
+    search_dirs: list[Path] = [export_dir, Path.cwd()]
+    if config.model.weights_path:
+        search_dirs.insert(
+            0, Path(config.model.weights_path).resolve().parent
+        )
+    # Deduplicate while preserving order.
+    seen: set[Path] = set()
+    fallback_dirs: list[Path] = []
+    for directory in search_dirs:
+        resolved = directory.resolve()
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        fallback_dirs.append(directory)
+
     imgsz = config.export.image_size
     data_yaml = config.calibration.yolo_data_yaml
 
@@ -81,7 +142,12 @@ def export_yolo(config: DetectOptimizeConfig) -> ExportResult:
             simplify=True,
             opset=config.export.opset,
         )
-        src = resolve_export_path(result, weights_parent, (".onnx",))
+        src = resolve_export_path(
+            result,
+            fallback_dirs,
+            (".onnx",),
+            name_excludes=("int8",),
+        )
         dest = _copy_if_needed(src, export_dir / "model.onnx")
         artifacts[ONNX_FP32] = str(dest)
         metrics["files"]["model.onnx"] = onnx_file_metrics(
@@ -102,7 +168,12 @@ def export_yolo(config: DetectOptimizeConfig) -> ExportResult:
                 simplify=True,
                 opset=config.export.opset,
             )
-            src = resolve_export_path(result, weights_parent, (".onnx",))
+            src = resolve_export_path(
+                result,
+                fallback_dirs,
+                (".onnx",),
+                name_includes="int8",
+            )
             dest = _copy_if_needed(src, export_dir / "model_int8.onnx")
             artifacts[ONNX_INT8] = str(dest)
             metrics["files"]["model_int8.onnx"] = onnx_file_metrics(
@@ -121,7 +192,12 @@ def export_yolo(config: DetectOptimizeConfig) -> ExportResult:
             half=True,
             device=0,
         )
-        src = resolve_export_path(result, weights_parent, (".engine",))
+        src = resolve_export_path(
+            result,
+            fallback_dirs,
+            (".engine",),
+            name_excludes=("int8",),
+        )
         dest = _copy_if_needed(src, export_dir / "model_fp16.engine")
         # Pass image_size so timing can fall back to Ultralytics when trtexec
         # is absent (YOLO engines may be built via the tensorrt Python package).
@@ -140,7 +216,12 @@ def export_yolo(config: DetectOptimizeConfig) -> ExportResult:
             data=data_yaml,
             device=0,
         )
-        src = resolve_export_path(result, weights_parent, (".engine",))
+        src = resolve_export_path(
+            result,
+            fallback_dirs,
+            (".engine",),
+            name_includes="int8",
+        )
         dest = _copy_if_needed(src, export_dir / "model_int8.engine")
         metrics["files"]["model_int8.engine"] = engine_file_metrics(
             dest, image_size=imgsz
@@ -160,7 +241,9 @@ def export_yolo(config: DetectOptimizeConfig) -> ExportResult:
         skipped=skipped,
         metrics=metrics,
         tensorrt=trt_meta,
-        source_checkpoint=config.model.weights_path,
+        source_checkpoint=(
+            config.model.weights_path or f"pretrained:{config.model.variant}"
+        ),
         model_type="yolo",
         image_size=config.export.image_size,
         batch_size=config.export.batch_size,

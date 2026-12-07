@@ -29,7 +29,52 @@ def test_resolve_export_path_fallback_glob(tmp_path: Path):
     assert resolved == onnx
 
 
-def test_yolo_onnx_export_copies_and_skips_engines(tmp_path: Path):
+def test_resolve_export_path_excludes_int8_for_fp32(tmp_path: Path):
+    fp32 = tmp_path / "yolov8n.onnx"
+    int8 = tmp_path / "yolov8n_int8.onnx"
+    fp32.write_bytes(b"fp32")
+    int8.write_bytes(b"int8")
+    # Lexicographic last would be int8; exclusions must prefer fp32.
+    resolved = resolve_export_path(
+        "missing.onnx",
+        tmp_path,
+        (".onnx",),
+        name_excludes=("int8",),
+    )
+    assert resolved == fp32
+
+
+def test_resolve_export_path_prefers_int8_when_requested(tmp_path: Path):
+    fp32 = tmp_path / "yolov8n.onnx"
+    int8 = tmp_path / "yolov8n_int8.onnx"
+    fp32.write_bytes(b"fp32")
+    int8.write_bytes(b"int8")
+    resolved = resolve_export_path(
+        "missing.onnx",
+        [tmp_path],
+        (".onnx",),
+        name_includes="int8",
+    )
+    assert resolved == int8
+
+
+def test_resolve_export_path_searches_multiple_dirs(tmp_path: Path):
+    first = tmp_path / "a"
+    second = tmp_path / "b"
+    first.mkdir()
+    second.mkdir()
+    onnx = second / "weights.onnx"
+    onnx.write_bytes(b"onnx")
+    resolved = resolve_export_path(
+        "missing.onnx",
+        [first, second],
+        (".onnx",),
+    )
+    assert resolved == onnx
+
+
+def test_yolo_onnx_export_copies_and_skips_engines(tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     weights = tmp_path / "best.pt"
     weights.write_bytes(b"weights")
     produced_onnx = tmp_path / "best.onnx"
@@ -88,12 +133,13 @@ def test_yolo_onnx_export_copies_and_skips_engines(tmp_path: Path):
     mock_model.export.assert_called()
 
 
-def test_yolo_int8_onnx_export_mocked(tmp_path: Path):
+def test_yolo_int8_onnx_export_mocked(tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     weights = tmp_path / "best.pt"
     weights.write_bytes(b"weights")
     data_yaml = tmp_path / "data.yaml"
     data_yaml.write_text("path: .\ntrain: images\nval: images\nnames: {0: a}\n")
-    int8_onnx = tmp_path / "best.onnx"
+    int8_onnx = tmp_path / "best_int8.onnx"
 
     mock_model = MagicMock()
 

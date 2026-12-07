@@ -115,6 +115,31 @@ def test_export_onnx_helper_runs(tiny_checkpoint: Path, tmp_path: Path):
     assert out.exists() and out.stat().st_size > 0
 
 
+def test_load_classifier_pretrained_when_weights_omitted(tmp_path: Path):
+    config = ClassifyOptimizeConfig(
+        experiment=OptimizeExperimentConfig(name="t", output_dir=str(tmp_path)),
+        model=OptimizeModelConfig(
+            architecture="resnet",
+            variant="resnet18",
+            weights_path=None,
+            num_classes=7,
+        ),
+        export=ExportConfig(formats=["onnx"], image_size=32, batch_size=1),
+        calibration=ClassifyCalibrationConfig(),
+    )
+    from models.optimization.classify_export import load_classifier
+
+    with patch(
+        "models.optimization.classify_export.ResNetModel"
+    ) as mock_cls:
+        mock_cls.return_value = MagicMock()
+        load_classifier(config, torch.device("cpu"))
+        kwargs = mock_cls.call_args.kwargs
+        assert kwargs["pretrained"] is True
+        assert kwargs["weights_path"] is None
+        assert kwargs["num_classes"] == 7
+
+
 def test_ort_calibration_reader_limits_batches():
     images = torch.randn(4, 3, 8, 8)
     targets = torch.zeros(4, dtype=torch.long)

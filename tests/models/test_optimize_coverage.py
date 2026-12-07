@@ -580,7 +580,11 @@ def test_config_validation_edge_cases(tmp_path: Path):
         **base,
         "model": {**base["model"], "weights_path": None},
     }
-    # weights_path missing
-    payload["model"].pop("weights_path")
-    with pytest.raises(ValueError, match="weights_path is required"):
-        load_optimize_config(dump(payload))
+    loaded_null = load_optimize_config(dump(payload))
+    assert loaded_null.model.weights_path is None
+
+    # weights_path omitted → pretrained default
+    payload = {**base}
+    payload["model"] = {k: v for k, v in base["model"].items() if k != "weights_path"}
+    loaded_omitted = load_optimize_config(dump(payload))
+    assert loaded_omitted.model.weights_path is None
