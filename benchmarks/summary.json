@@ -1,0 +1,11 @@
+{
+  "generated_at": "2026-12-07T21:06:04.973325+00:00",
+  "artifacts_root": "models/artifacts",
+  "export_runs": 0,
+  "rows": [],
+  "metric_keys": [
+    "size_mb",
+    "latency_ms_cpu",
+    "latency_ms_gpu"
+  ]
+}

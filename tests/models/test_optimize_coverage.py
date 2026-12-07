@@ -230,12 +230,18 @@ def test_classify_engine_builders_invoked(tmp_path: Path, tiny_checkpoint: Path)
             "models.optimization.classify_export.onnx_file_metrics",
             return_value={"size_mb": 1.0, "latency_ms_cpu": 0.5},
         ),
+        patch(
+            "models.optimization.classify_export.engine_file_metrics",
+            return_value={"size_mb": 0.5, "latency_ms_gpu": 0.2},
+        ),
     ):
         result = export_classifier(config)
 
     assert Path(result.artifacts["engine_fp16"]).exists()
     assert Path(result.artifacts["engine_int8"]).exists()
     assert Path(result.artifacts["onnx_int8"]).exists()
+    assert result.metrics["files"]["model_fp16.engine"]["latency_ms_gpu"] == 0.2
+    assert result.metrics["files"]["model_int8.engine"]["latency_ms_gpu"] == 0.2
 
 
 def test_resolve_int8_engine_inputs_prefers_qdq(tmp_path: Path, tiny_checkpoint: Path):
@@ -340,6 +346,14 @@ def test_yolo_engine_builders_invoked(tmp_path: Path):
         patch(
             "models.optimization.tensorrt_utils.probe_tensorrt", return_value=_available_trt()
         ),
+        patch(
+            "models.optimization.yolo_export.onnx_file_metrics",
+            return_value={"size_mb": 1.0, "latency_ms_cpu": 1.0},
+        ),
+        patch(
+            "models.optimization.yolo_export.engine_file_metrics",
+            return_value={"size_mb": 0.5, "latency_ms_gpu": 0.3},
+        ),
     ):
         result = export_yolo(config)
 
@@ -347,6 +361,7 @@ def test_yolo_engine_builders_invoked(tmp_path: Path):
     assert result.artifacts["onnx_int8"]
     assert result.artifacts["engine_fp16"]
     assert result.artifacts["engine_int8"]
+    assert result.metrics["files"]["model_fp16.engine"]["latency_ms_gpu"] == 0.3
 
 
 def test_yolo_int8_export_failure_is_skipped(tmp_path: Path):

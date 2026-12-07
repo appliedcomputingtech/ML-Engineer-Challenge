@@ -72,6 +72,10 @@ def test_yolo_onnx_export_copies_and_skips_engines(tmp_path: Path):
             "models.optimization.tensorrt_utils.probe_tensorrt",
             return_value=unavailable,
         ),
+        patch(
+            "models.optimization.yolo_export.onnx_file_metrics",
+            return_value={"size_mb": 0.1, "latency_ms_cpu": 4.2},
+        ),
     ):
         summary = run_optimize(config)
 
@@ -80,6 +84,7 @@ def test_yolo_onnx_export_copies_and_skips_engines(tmp_path: Path):
     assert (export_dir / "model.onnx").read_bytes() == b"fake-onnx"
     assert summary["artifacts"]["onnx_fp32"]
     assert "engine_fp16" in summary["skipped"]
+    assert summary["metrics"]["files"]["model.onnx"]["latency_ms_cpu"] == 4.2
     mock_model.export.assert_called()
 
 
@@ -114,10 +119,15 @@ def test_yolo_int8_onnx_export_mocked(tmp_path: Path):
     config_path.write_text(yaml.safe_dump(cfg))
     config = load_optimize_config(config_path)
 
-    with patch(
-        "models.optimization.yolo_export.YoloModel", return_value=mock_model
+    with (
+        patch("models.optimization.yolo_export.YoloModel", return_value=mock_model),
+        patch(
+            "models.optimization.yolo_export.onnx_file_metrics",
+            return_value={"size_mb": 0.2, "latency_ms_cpu": 3.1},
+        ),
     ):
         summary = run_optimize(config)
 
     assert Path(summary["artifacts"]["onnx_int8"]).exists()
     assert Path(summary["artifacts"]["onnx_int8"]).read_bytes() == b"int8-onnx"
+    assert summary["metrics"]["files"]["model_int8.onnx"]["latency_ms_cpu"] == 3.1

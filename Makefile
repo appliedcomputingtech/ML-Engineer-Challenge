@@ -1,13 +1,13 @@
 # ML Engineer Challenge
 
-.PHONY: download_all_datasets lint format docstrings tests check-all train optimize
+.PHONY: download_all_datasets lint format docstrings tests check-all train optimize benchmarks
 
 download_all_datasets: ## Create datasets/ (if needed) and download all datasets
 	mkdir -p datasets
 	uv run python scripts/download_datasets.py --dataset all --data-dir datasets
 
 lint: ## Run ruff + docstring coverage on first-party packages
-	uv run ruff check models api
+	uv run ruff check --fix models api
 	uv run interrogate models api
 
 format: ## Format code with ruff
@@ -29,6 +29,11 @@ train: ## Train from a YAML config (CONFIG=configs/train/....yml)
 optimize: ## Export/quantize from a YAML config (CONFIG=configs/optimize/....yml)
 	@if [ -z "$(CONFIG)" ]; then echo "Usage: make optimize CONFIG=configs/optimize/efficientnet_b0_tiny_imagenet.yml"; exit 1; fi
 	uv run python -m models.optimize --config $(CONFIG)
+
+benchmarks: ## Aggregate export_metrics into benchmarks/ comparison report
+	uv run python -m models.benchmarks_report \
+		--artifacts-root models/artifacts \
+		--output-dir benchmarks
 
 check-all: ## Run format, lint, docstrings, and tests
 	$(MAKE) format

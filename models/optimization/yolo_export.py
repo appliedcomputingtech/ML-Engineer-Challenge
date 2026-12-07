@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from models.architectures.yolo import YoloModel
+from models.optimization.benchmark import engine_file_metrics, onnx_file_metrics
 from models.optimization.config import DetectOptimizeConfig
 from models.optimization.formats import (
     ENGINE_FP16,
@@ -15,7 +16,6 @@ from models.optimization.formats import (
     ONNX_FP32,
     ONNX_INT8,
     ExportResult,
-    file_size_mb,
 )
 from models.optimization.tensorrt_utils import attempt_engines
 
@@ -84,7 +84,11 @@ def export_yolo(config: DetectOptimizeConfig) -> ExportResult:
         src = resolve_export_path(result, weights_parent, (".onnx",))
         dest = _copy_if_needed(src, export_dir / "model.onnx")
         artifacts[ONNX_FP32] = str(dest)
-        metrics["files"]["model.onnx"] = {"size_mb": file_size_mb(dest)}
+        metrics["files"]["model.onnx"] = onnx_file_metrics(
+            dest,
+            image_size=imgsz,
+            batch_size=config.export.batch_size,
+        )
 
     if ONNX_INT8 in formats:
         if not data_yaml:
@@ -101,7 +105,11 @@ def export_yolo(config: DetectOptimizeConfig) -> ExportResult:
             src = resolve_export_path(result, weights_parent, (".onnx",))
             dest = _copy_if_needed(src, export_dir / "model_int8.onnx")
             artifacts[ONNX_INT8] = str(dest)
-            metrics["files"]["model_int8.onnx"] = {"size_mb": file_size_mb(dest)}
+            metrics["files"]["model_int8.onnx"] = onnx_file_metrics(
+                dest,
+                image_size=imgsz,
+                batch_size=config.export.batch_size,
+            )
         except Exception as exc:  # noqa: BLE001
             skipped[ONNX_INT8] = str(exc)
             artifacts[ONNX_INT8] = None
@@ -115,7 +123,11 @@ def export_yolo(config: DetectOptimizeConfig) -> ExportResult:
         )
         src = resolve_export_path(result, weights_parent, (".engine",))
         dest = _copy_if_needed(src, export_dir / "model_fp16.engine")
-        metrics["files"]["model_fp16.engine"] = {"size_mb": file_size_mb(dest)}
+        # Pass image_size so timing can fall back to Ultralytics when trtexec
+        # is absent (YOLO engines may be built via the tensorrt Python package).
+        metrics["files"]["model_fp16.engine"] = engine_file_metrics(
+            dest, image_size=imgsz
+        )
         return dest
 
     def build_int8() -> Path:
@@ -130,7 +142,9 @@ def export_yolo(config: DetectOptimizeConfig) -> ExportResult:
         )
         src = resolve_export_path(result, weights_parent, (".engine",))
         dest = _copy_if_needed(src, export_dir / "model_int8.engine")
-        metrics["files"]["model_int8.engine"] = {"size_mb": file_size_mb(dest)}
+        metrics["files"]["model_int8.engine"] = engine_file_metrics(
+            dest, image_size=imgsz
+        )
         return dest
 
     engine_artifacts, engine_skipped, trt_meta = attempt_engines(

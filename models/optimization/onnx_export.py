@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
 
-import numpy as np
 import torch
 
-from models.optimization.formats import file_size_mb
+# Re-export timing helpers so existing imports keep working.
+from models.optimization.benchmark import (  # noqa: F401
+    benchmark_onnx_cpu,
+    onnx_file_metrics,
+)
 
 
 def export_classifier_onnx(
@@ -38,45 +40,3 @@ def export_classifier_onnx(
         opset_version=opset,
     )
     return onnx_path
-
-
-def benchmark_onnx_cpu(
-    onnx_path: Path,
-    *,
-    image_size: int,
-    batch_size: int,
-    runs: int = 20,
-) -> float:
-    """Return median CPU ORT latency in milliseconds."""
-    import onnxruntime as ort
-
-    session = ort.InferenceSession(
-        str(onnx_path),
-        providers=["CPUExecutionProvider"],
-    )
-    feed = {
-        "input": np.random.randn(batch_size, 3, image_size, image_size).astype(
-            np.float32
-        )
-    }
-    for _ in range(5):
-        session.run(None, feed)
-    times: list[float] = []
-    for _ in range(runs):
-        start = time.perf_counter()
-        session.run(None, feed)
-        times.append((time.perf_counter() - start) * 1000.0)
-    times.sort()
-    return times[len(times) // 2]
-
-
-def onnx_file_metrics(
-    path: Path, *, image_size: int, batch_size: int, benchmark: bool = True
-) -> dict[str, float]:
-    """Size (+ optional CPU latency) metrics for an ONNX file."""
-    metrics: dict[str, float] = {"size_mb": file_size_mb(path)}
-    if benchmark:
-        metrics["latency_ms_cpu"] = benchmark_onnx_cpu(
-            path, image_size=image_size, batch_size=batch_size
-        )
-    return metrics

@@ -35,14 +35,24 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 ```text
 .
 ├── api/                 # FastAPI application
-├── models/              # architectures/, data/, training/, train.py
-├── configs/train/       # Classification experiment YAML configs
+├── models/
+│   ├── architectures/   # ResNet / EfficientNet / YOLO wrappers
+│   ├── data/            # Datasets + transforms
+│   ├── training/        # Trainers + train configs
+│   ├── optimization/    # Export, quantize, benchmark, report helpers
+│   ├── train.py         # Training CLI
+│   ├── optimize.py      # Optimize / export CLI
+│   └── benchmarks_report.py  # Aggregate export metrics
+├── configs/train/       # Classification / detection train YAMLs
+├── configs/optimize/    # Export / quantization YAMLs
 ├── configs/transforms/  # Albumentations train/val recipes
+├── benchmarks/          # Aggregated comparison reports (make benchmarks)
 ├── tests/               # Test suite
 ├── monitoring/          # Prometheus / Grafana configs
 ├── scripts/             # Utility scripts (download, setup, docker helpers)
 ├── docs/                # Extra documentation
 ├── datasets/            # Downloaded data (gitignored)
+├── models/artifacts/    # Train/export outputs (gitignored)
 ├── Makefile             # Common developer commands
 ├── pyproject.toml       # Project metadata and dependencies
 ├── uv.lock              # Locked dependency versions
@@ -57,6 +67,8 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 | `make download_all_datasets` | Create `datasets/` if needed and download all datasets |
 | `make tests` | Run the pytest suite with coverage for `models`, `monitoring`, and `api` |
 | `make train CONFIG=...` | Train from a YAML config (see Training) |
+| `make optimize CONFIG=...` | Export/quantize + per-artifact latency metrics |
+| `make benchmarks` | Aggregate `export_metrics.json` into `benchmarks/` |
 | `make format` | Format code with ruff |
 | `make lint` | Run ruff + docstring coverage checks |
 | `make docstrings` | Check docstring coverage (interrogate) |
@@ -128,7 +140,15 @@ Legacy scalars still work: `amp: true` and `grad_clip: 1.0`.
 
 ## Optimization (export / quantization)
 
-After training, export ONNX (and optional INT8 / TensorRT) from a YAML under `configs/optimize/`:
+Typical flow after training:
+
+```bash
+make train CONFIG=configs/train/efficientnet_b0_tiny_imagenet.yml
+make optimize CONFIG=configs/optimize/efficientnet_b0_tiny_imagenet.yml
+make benchmarks
+```
+
+Export ONNX (and optional INT8 / TensorRT) from a YAML under `configs/optimize/`:
 
 ```bash
 make optimize CONFIG=configs/optimize/efficientnet_b0_tiny_imagenet.yml
@@ -142,11 +162,33 @@ The optimize config points at a trained `weights_path` and a **calibration** dat
 - `model_int8.onnx` — ORT static INT8 (classifiers) or Ultralytics INT8 ONNX (YOLO)
 - `model_fp16.engine` / `model_int8.engine` — TensorRT engines when CUDA + TensorRT/`trtexec` are available
 - `manifest.json` — produced/skipped formats + environment metadata
-- `export_metrics.json` — file sizes (and CPU ORT latency for classifiers)
+- `export_metrics.json` — per-artifact size and inference latency for every produced format:
+  - ONNX / ONNX INT8: median ORT latency (`latency_ms_cpu`, and `latency_ms_gpu` when CUDA EP is available)
+  - TensorRT engines: GPU latency via `trtexec --loadEngine` (`latency_ms_gpu`) when TensorRT tooling is present
+
+After export finishes, the CLI also prints a benchmark summary to the terminal. Latency collection is best-effort: if a runtime is unavailable for a given artifact, size is still recorded and the failure reason is stored under `latency_error` without failing the optimize run.
 
 TensorRT **system** libraries and `trtexec` are outside uv package management (NVIDIA driver/CUDA/TensorRT install). If engines are requested but TensorRT/CUDA is missing, those formats are **skipped** (ONNX outputs still succeed) and reasons are recorded in `manifest.json`.
+
+### Benchmarks report
+
+After one or more optimize runs, aggregate all per-export metrics into a comparison report:
+
+```bash
+make benchmarks
+# Or:
+uv run python -m models.benchmarks_report
+```
+
+This scans `models/artifacts/**/export/export_metrics.json` (plus sibling `manifest.json` metadata) and writes:
+
+- `benchmarks/summary.json` — machine-readable rows
+- `benchmarks/comparison.md` — Markdown table + fastest/smallest highlights
+- `benchmarks/comparison.csv` — spreadsheet-friendly export
 
 ## Development notes
 
 - Prefer `uv run <command>` (or activate `.venv`) so the project environment is used.
 - Commit `uv.lock`; do not commit `datasets/`, `.venv/`, or model weight files (see `.gitignore`).
+- `models/artifacts/` is gitignored (checkpoints, ONNX, TensorRT engines). Re-run `make optimize` locally to regenerate export metrics, then `make benchmarks`.
+- `benchmarks/summary.json`, `comparison.md`, and `comparison.csv` are small text reports and are fine to commit if you want the comparison checked in.

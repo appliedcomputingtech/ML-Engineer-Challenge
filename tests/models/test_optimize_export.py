@@ -83,6 +83,9 @@ def test_classifier_onnx_export_skips_tensorrt(tmp_path: Path, tiny_checkpoint: 
     assert summary["artifacts"]["onnx_fp32"]
     assert summary["skipped"]["engine_fp16"]
     assert not (export_dir / "model_fp16.engine").exists()
+    assert "metrics" in summary
+    assert "model.onnx" in summary["metrics"]["files"]
+    assert "size_mb" in summary["metrics"]["files"]["model.onnx"]
 
 
 def test_export_onnx_helper_runs(tiny_checkpoint: Path, tmp_path: Path):

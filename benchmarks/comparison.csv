@@ -1,0 +1,1 @@
+experiment,model_type,variant,artifact,export_dir,image_size,batch_size,size_mb,latency_ms_cpu,latency_ms_gpu,latency_error

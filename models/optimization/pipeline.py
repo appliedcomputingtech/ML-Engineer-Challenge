@@ -93,6 +93,7 @@ def run_optimize(config: OptimizeConfig) -> dict[str, Any]:
         "export_dir": str(export_dir),
         "manifest": str(manifest_path),
         "export_metrics": str(metrics_path),
+        "metrics": result.metrics,
         "artifacts": result.artifacts,
         "skipped": result.skipped,
     }

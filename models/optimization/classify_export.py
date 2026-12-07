@@ -8,6 +8,7 @@ import torch
 
 from models.architectures.efficientnet import EfficientNetModel
 from models.architectures.resnet import ResNetModel
+from models.optimization.benchmark import engine_file_metrics, onnx_file_metrics
 from models.optimization.config import ClassifyOptimizeConfig
 from models.optimization.formats import (
     ENGINE_FORMATS,
@@ -17,14 +18,16 @@ from models.optimization.formats import (
     ONNX_FP32,
     ONNX_INT8,
     ExportResult,
-    file_size_mb,
 )
-from models.optimization.onnx_export import export_classifier_onnx, onnx_file_metrics
+from models.optimization.onnx_export import export_classifier_onnx
 from models.optimization.ort_quantize import (
     build_calibration_loader,
     quantize_onnx_static,
 )
-from models.optimization.tensorrt_utils import attempt_engines, build_engine_with_trtexec
+from models.optimization.tensorrt_utils import (
+    attempt_engines,
+    build_engine_with_trtexec,
+)
 
 
 def load_classifier(config: ClassifyOptimizeConfig, device: torch.device):
@@ -146,10 +149,9 @@ def export_classifier(config: ClassifyOptimizeConfig) -> ExportResult:
             int8=False,
             workspace_gb=config.tensorrt.workspace_gb,
         )
-        metrics["files"]["model_fp16.engine"] = {
-            "size_mb": file_size_mb(Path(status_path["engine_path"]))
-        }
-        return Path(status_path["engine_path"])
+        path = Path(status_path["engine_path"])
+        metrics["files"]["model_fp16.engine"] = engine_file_metrics(path)
+        return path
 
     def build_int8() -> Path:
         source, cache = _resolve_int8_engine_inputs(
@@ -167,10 +169,9 @@ def export_classifier(config: ClassifyOptimizeConfig) -> ExportResult:
             workspace_gb=config.tensorrt.workspace_gb,
             calib_cache=cache,
         )
-        metrics["files"]["model_int8.engine"] = {
-            "size_mb": file_size_mb(Path(status_path["engine_path"]))
-        }
-        return Path(status_path["engine_path"])
+        path = Path(status_path["engine_path"])
+        metrics["files"]["model_int8.engine"] = engine_file_metrics(path)
+        return path
 
     engine_artifacts, engine_skipped, trt_meta = attempt_engines(
         formats,

@@ -17,6 +17,12 @@ def test_main_prints_summary_and_skipped(capsys):
         "export_dir": "models/artifacts/x/export",
         "artifacts": {"onnx_fp32": "models/artifacts/x/export/model.onnx"},
         "skipped": {"engine_fp16": "CUDA is not available"},
+        "metrics": {
+            "files": {
+                "model.onnx": {"size_mb": 1.5, "latency_ms_cpu": 2.25},
+            }
+        },
+        "export_metrics": "models/artifacts/x/export/export_metrics.json",
     }
     with patch("models.optimize.optimize_from_path", return_value=summary) as mocked:
         code = main(["--config", "configs/optimize/eff.yml"])
@@ -27,6 +33,10 @@ def test_main_prints_summary_and_skipped(capsys):
     assert "Optimization complete." in out
     assert "engine_fp16" in out
     assert "CUDA is not available" in out
+    assert "Benchmark results:" in out
+    assert "model.onnx" in out
+    assert "cpu=2.250 ms" in out
+    assert "Saved metrics to models/artifacts/x/export/export_metrics.json" in out
 
 
 def test_optimization_package_lazy_pipeline_exports():
