@@ -1,0 +1,28 @@
+# Export / quantize ResNet-50 CIFAR-100 checkpoint
+experiment:
+  name: resnet50_cifar100_optimize
+  output_dir: models/artifacts/resnet50_cifar100_head_only
+
+model:
+  architecture: resnet
+  variant: resnet50
+  num_classes: 100
+  weights_path: models/artifacts/resnet50_cifar100_head_only/best.pt
+
+export:
+  formats: [onnx, onnx_int8, engine_fp16, engine_int8]
+  image_size: 224
+  batch_size: 1
+  opset: 18
+
+calibration:
+  dataset:
+    name: cifar100
+    root: datasets/cifar-100-python
+    split: test
+  transforms_recipe: cifar100_classify
+  max_batches: 50
+  num_workers: 4
+
+tensorrt:
+  workspace_gb: 4

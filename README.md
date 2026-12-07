@@ -70,7 +70,7 @@ After `uv sync`, from the repository root:
 make tests
 ```
 
-This runs pytest under `tests/` and prints a terminal coverage report (`--cov-report=term-missing`) for `models`, `monitoring`, and `api`.
+This runs `coverage run -m pytest` under `tests/`, then prints a terminal coverage report for `models`, `monitoring`, and `api`. Prefer this over `pytest --cov` with the current Torch stack (pytest-cov can abort during tracer startup).
 
 ## Training
 
@@ -125,6 +125,26 @@ train:
 ```
 
 Legacy scalars still work: `amp: true` and `grad_clip: 1.0`.
+
+## Optimization (export / quantization)
+
+After training, export ONNX (and optional INT8 / TensorRT) from a YAML under `configs/optimize/`:
+
+```bash
+make optimize CONFIG=configs/optimize/efficientnet_b0_tiny_imagenet.yml
+# Or:
+uv run python -m models.optimize --config configs/optimize/efficientnet_b0_tiny_imagenet.yml
+```
+
+The optimize config points at a trained `weights_path` and a **calibration** dataset (classifiers) or `yolo_data_yaml` (YOLO) used for static INT8. Artifacts are written under `<output_dir>/export/`:
+
+- `model.onnx` — fp32 ONNX
+- `model_int8.onnx` — ORT static INT8 (classifiers) or Ultralytics INT8 ONNX (YOLO)
+- `model_fp16.engine` / `model_int8.engine` — TensorRT engines when CUDA + TensorRT/`trtexec` are available
+- `manifest.json` — produced/skipped formats + environment metadata
+- `export_metrics.json` — file sizes (and CPU ORT latency for classifiers)
+
+TensorRT **system** libraries and `trtexec` are outside uv package management (NVIDIA driver/CUDA/TensorRT install). If engines are requested but TensorRT/CUDA is missing, those formats are **skipped** (ONNX outputs still succeed) and reasons are recorded in `manifest.json`.
 
 ## Development notes
 

@@ -1,0 +1,28 @@
+# Export / quantize EfficientNet-B0 Tiny ImageNet checkpoint
+experiment:
+  name: efficientnet_b0_tiny_imagenet_optimize
+  output_dir: models/artifacts/efficientnet_b0_tiny_imagenet
+
+model:
+  architecture: efficientnet
+  variant: efficientnet_b0
+  num_classes: 200
+  weights_path: models/artifacts/efficientnet_b0_tiny_imagenet/best.pt
+
+export:
+  formats: [onnx, onnx_int8, engine_fp16, engine_int8]
+  image_size: 224
+  batch_size: 1
+  opset: 18
+
+calibration:
+  dataset:
+    name: tiny_imagenet
+    root: datasets/tiny-imagenet-200/tiny-imagenet-200
+    split: val
+  transforms_recipe: imagenet_classify
+  max_batches: 50
+  num_workers: 4
+
+tensorrt:
+  workspace_gb: 4

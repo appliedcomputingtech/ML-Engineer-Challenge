@@ -1,0 +1,23 @@
+# Export / quantize a YOLO checkpoint (requires a YOLO data YAML for int8)
+experiment:
+  name: yolov8n_optimize
+  output_dir: models/artifacts/yolov8n_detection
+
+model:
+  architecture: yolo
+  variant: yolov8n
+  weights_path: models/artifacts/yolov8n_detection/best.pt
+
+export:
+  formats: [onnx, onnx_int8, engine_fp16, engine_int8]
+  image_size: 640
+  batch_size: 1
+  opset: 18
+
+calibration:
+  # Ultralytics data YAML used for INT8 calibration
+  yolo_data_yaml: datasets/coco-sample/data.yaml
+  max_batches: 50
+
+tensorrt:
+  workspace_gb: 4

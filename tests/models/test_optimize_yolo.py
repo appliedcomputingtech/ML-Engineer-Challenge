@@ -1,0 +1,123 @@
+"""Tests for YOLO optimize export with mocked Ultralytics."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import yaml
+
+from models.optimization.config import (
+    DetectOptimizeConfig,
+    load_optimize_config,
+)
+from models.optimization.pipeline import run_optimize
+from models.optimization.tensorrt_utils import TensorRTStatus
+from models.optimization.yolo_export import resolve_export_path
+
+
+def test_resolve_export_path_from_string(tmp_path: Path):
+    onnx = tmp_path / "model.onnx"
+    onnx.write_bytes(b"onnx")
+    assert resolve_export_path(str(onnx), tmp_path, (".onnx",)) == onnx
+
+
+def test_resolve_export_path_fallback_glob(tmp_path: Path):
+    onnx = tmp_path / "weights.onnx"
+    onnx.write_bytes(b"onnx")
+    resolved = resolve_export_path("missing.onnx", tmp_path, (".onnx",))
+    assert resolved == onnx
+
+
+def test_yolo_onnx_export_copies_and_skips_engines(tmp_path: Path):
+    weights = tmp_path / "best.pt"
+    weights.write_bytes(b"weights")
+    produced_onnx = tmp_path / "best.onnx"
+
+    mock_model = MagicMock()
+
+    def fake_export(**kwargs):
+        produced_onnx.write_bytes(b"fake-onnx")
+        return str(produced_onnx)
+
+    mock_model.export.side_effect = fake_export
+
+    cfg = {
+        "experiment": {"name": "yolo_opt", "output_dir": str(tmp_path / "out")},
+        "model": {
+            "architecture": "yolo",
+            "variant": "yolov8n",
+            "weights_path": str(weights),
+        },
+        "export": {
+            "formats": ["onnx", "engine_fp16"],
+            "image_size": 640,
+            "batch_size": 1,
+        },
+        "calibration": {},
+    }
+    config_path = tmp_path / "opt.yml"
+    config_path.write_text(yaml.safe_dump(cfg))
+    config = load_optimize_config(config_path)
+    assert isinstance(config, DetectOptimizeConfig)
+
+    unavailable = TensorRTStatus(
+        available=False,
+        reason="CUDA is not available",
+        cuda_available=False,
+    )
+    with (
+        patch("models.optimization.yolo_export.YoloModel", return_value=mock_model),
+        patch(
+            "models.optimization.tensorrt_utils.probe_tensorrt",
+            return_value=unavailable,
+        ),
+    ):
+        summary = run_optimize(config)
+
+    export_dir = Path(summary["export_dir"])
+    assert (export_dir / "model.onnx").exists()
+    assert (export_dir / "model.onnx").read_bytes() == b"fake-onnx"
+    assert summary["artifacts"]["onnx_fp32"]
+    assert "engine_fp16" in summary["skipped"]
+    mock_model.export.assert_called()
+
+
+def test_yolo_int8_onnx_export_mocked(tmp_path: Path):
+    weights = tmp_path / "best.pt"
+    weights.write_bytes(b"weights")
+    data_yaml = tmp_path / "data.yaml"
+    data_yaml.write_text("path: .\ntrain: images\nval: images\nnames: {0: a}\n")
+    int8_onnx = tmp_path / "best.onnx"
+
+    mock_model = MagicMock()
+
+    def fake_export(**kwargs):
+        assert kwargs.get("int8") is True
+        assert kwargs.get("data") == str(data_yaml.resolve())
+        int8_onnx.write_bytes(b"int8-onnx")
+        return str(int8_onnx)
+
+    mock_model.export.side_effect = fake_export
+
+    cfg = {
+        "experiment": {"name": "yolo_int8", "output_dir": str(tmp_path / "out")},
+        "model": {
+            "architecture": "yolo",
+            "variant": "yolov8n",
+            "weights_path": str(weights),
+        },
+        "export": {"formats": ["onnx_int8"], "image_size": 640},
+        "calibration": {"yolo_data_yaml": str(data_yaml)},
+    }
+    config_path = tmp_path / "opt.yml"
+    config_path.write_text(yaml.safe_dump(cfg))
+    config = load_optimize_config(config_path)
+
+    with patch(
+        "models.optimization.yolo_export.YoloModel", return_value=mock_model
+    ):
+        summary = run_optimize(config)
+
+    assert Path(summary["artifacts"]["onnx_int8"]).exists()
+    assert Path(summary["artifacts"]["onnx_int8"]).read_bytes() == b"int8-onnx"

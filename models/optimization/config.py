@@ -1,0 +1,328 @@
+"""Load and validate YAML optimization / export configs.
+
+Mirrors training: architecture selects ``ClassifyOptimizeConfig`` or
+``DetectOptimizeConfig``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from models.architectures.efficientnet import _EFFICIENTNET_BUILDERS
+from models.architectures.resnet import _RESNET_BUILDERS
+from models.architectures.yolo import _YOLO_VARIANTS
+from models.data.datasets import resolve_dataset_root
+from models.data.transforms import resolve_recipe_path
+from models.optimization.formats import (
+    DEFAULT_FORMATS,
+    INT8_FORMATS,
+    SUPPORTED_FORMATS,
+)
+from models.training.config import DatasetSpec
+
+_CLASSIFY_ARCHITECTURES = frozenset({"resnet", "efficientnet"})
+_DETECT_ARCHITECTURES = frozenset({"yolo"})
+_SUPPORTED_ARCHITECTURES = _CLASSIFY_ARCHITECTURES | _DETECT_ARCHITECTURES
+_SUPPORTED_DATASET_NAMES = frozenset({"cifar100", "tiny_imagenet", "image_folder"})
+
+
+@dataclass
+class OptimizeExperimentConfig:
+    """Run identity and output location."""
+
+    name: str
+    output_dir: str
+
+
+@dataclass
+class OptimizeModelConfig:
+    """Model to export."""
+
+    architecture: str
+    variant: str
+    weights_path: str
+    num_classes: int | None = None
+
+
+@dataclass
+class ExportConfig:
+    """Requested export formats and tensor shapes."""
+
+    formats: list[str] = field(default_factory=lambda: list(DEFAULT_FORMATS))
+    image_size: int = 224
+    batch_size: int = 1
+    opset: int = 18
+
+
+@dataclass
+class ClassifyCalibrationConfig:
+    """Calibration data for classifier static int8.
+
+    The calibration DataLoader uses ``export.batch_size`` so feeds match the
+    static ONNX graph.
+    """
+
+    dataset: DatasetSpec | None = None
+    transforms_recipe: str = "imagenet_classify"
+    max_batches: int = 50
+    num_workers: int = 4
+
+
+@dataclass
+class DetectCalibrationConfig:
+    """Calibration data for YOLO int8 exports."""
+
+    yolo_data_yaml: str | None = None
+    max_batches: int = 50
+
+
+@dataclass
+class TensorRTConfig:
+    """TensorRT builder knobs (used when engines are requested)."""
+
+    workspace_gb: float = 4.0
+
+
+@dataclass
+class ClassifyOptimizeConfig:
+    """Optimize config for ResNet / EfficientNet."""
+
+    experiment: OptimizeExperimentConfig
+    model: OptimizeModelConfig
+    export: ExportConfig
+    calibration: ClassifyCalibrationConfig
+    tensorrt: TensorRTConfig = field(default_factory=TensorRTConfig)
+    source_path: Path | None = None
+
+
+@dataclass
+class DetectOptimizeConfig:
+    """Optimize config for YOLO."""
+
+    experiment: OptimizeExperimentConfig
+    model: OptimizeModelConfig
+    export: ExportConfig
+    calibration: DetectCalibrationConfig
+    tensorrt: TensorRTConfig = field(default_factory=TensorRTConfig)
+    source_path: Path | None = None
+
+
+OptimizeConfig = ClassifyOptimizeConfig | DetectOptimizeConfig
+
+
+def _require_mapping(raw: dict[str, Any], key: str) -> dict[str, Any]:
+    value = raw.get(key)
+    if value is None:
+        raise ValueError(f"Missing required config section: {key}")
+    if not isinstance(value, dict):
+        raise ValueError(f"Config section '{key}' must be a mapping")
+    return value
+
+
+def _parse_experiment(
+    exp_raw: dict[str, Any], config_path: Path
+) -> OptimizeExperimentConfig:
+    name = str(exp_raw.get("name") or config_path.stem)
+    output_dir = str(exp_raw.get("output_dir") or f"models/artifacts/{name}")
+    return OptimizeExperimentConfig(name=name, output_dir=output_dir)
+
+
+def _parse_export(export_raw: dict[str, Any]) -> ExportConfig:
+    formats_raw = export_raw.get("formats", list(DEFAULT_FORMATS))
+    if not isinstance(formats_raw, list) or not formats_raw:
+        raise ValueError("export.formats must be a non-empty list")
+    formats = [str(item).lower() for item in formats_raw]
+    unknown = set(formats) - SUPPORTED_FORMATS
+    if unknown:
+        raise ValueError(
+            f"Unsupported export formats {sorted(unknown)}. "
+            f"Choose from {sorted(SUPPORTED_FORMATS)}"
+        )
+
+    image_size = int(export_raw.get("image_size", 224))
+    batch_size = int(export_raw.get("batch_size", 1))
+    opset = int(export_raw.get("opset", 18))
+    if image_size <= 0:
+        raise ValueError("export.image_size must be > 0")
+    if batch_size <= 0:
+        raise ValueError("export.batch_size must be > 0")
+    if opset <= 0:
+        raise ValueError("export.opset must be > 0")
+    return ExportConfig(
+        formats=formats,
+        image_size=image_size,
+        batch_size=batch_size,
+        opset=opset,
+    )
+
+
+def _parse_tensorrt(trt_raw: dict[str, Any]) -> TensorRTConfig:
+    return TensorRTConfig(workspace_gb=float(trt_raw.get("workspace_gb", 4.0)))
+
+
+def _parse_weights(model_raw: dict[str, Any]) -> Path:
+    weights_path = model_raw.get("weights_path")
+    if not weights_path:
+        raise ValueError("model.weights_path is required")
+    weights = Path(str(weights_path))
+    if not weights.exists():
+        raise FileNotFoundError(f"model.weights_path not found: {weights}")
+    return weights.resolve()
+
+
+def _parse_classify_calibration(
+    calib_raw: dict[str, Any], formats: list[str]
+) -> ClassifyCalibrationConfig:
+    needs_calib = bool(set(formats) & INT8_FORMATS)
+    transforms_recipe = str(calib_raw.get("transforms_recipe") or "imagenet_classify")
+    dataset_spec: DatasetSpec | None = None
+
+    if needs_calib:
+        ds_raw = calib_raw.get("dataset")
+        if not isinstance(ds_raw, dict):
+            raise ValueError(
+                "calibration.dataset is required for classifier int8 exports"
+            )
+        name = str(ds_raw.get("name", ""))
+        if name not in _SUPPORTED_DATASET_NAMES:
+            raise ValueError(
+                f"Unsupported calibration dataset '{name}'. "
+                f"Choose from {sorted(_SUPPORTED_DATASET_NAMES)}"
+            )
+        root = ds_raw.get("root")
+        root_str = str(root) if root is not None else None
+        if root_str is not None:
+            resolve_dataset_root(name, root_str)
+        dataset_spec = DatasetSpec(
+            name=name,
+            root=root_str,
+            split=str(ds_raw.get("split", "val")),
+        )
+        resolve_recipe_path(transforms_recipe)
+
+    return ClassifyCalibrationConfig(
+        dataset=dataset_spec,
+        transforms_recipe=transforms_recipe,
+        max_batches=int(calib_raw.get("max_batches", 50)),
+        num_workers=int(calib_raw.get("num_workers", 4)),
+    )
+
+
+def _parse_detect_calibration(
+    calib_raw: dict[str, Any], formats: list[str]
+) -> DetectCalibrationConfig:
+    needs_calib = bool(set(formats) & INT8_FORMATS)
+    yolo_data_yaml: str | None = None
+
+    if needs_calib:
+        yolo_data_yaml = calib_raw.get("yolo_data_yaml")
+        if not yolo_data_yaml:
+            raise ValueError(
+                "calibration.yolo_data_yaml is required for YOLO int8 exports"
+            )
+        yolo_path = Path(str(yolo_data_yaml))
+        if not yolo_path.exists():
+            raise FileNotFoundError(
+                f"calibration.yolo_data_yaml not found: {yolo_path}"
+            )
+        yolo_data_yaml = str(yolo_path.resolve())
+
+    return DetectCalibrationConfig(
+        yolo_data_yaml=yolo_data_yaml,
+        max_batches=int(calib_raw.get("max_batches", 50)),
+    )
+
+
+def load_optimize_config(path: str | Path) -> OptimizeConfig:
+    """Load an optimize YAML into a classify or detect config.
+
+    Args:
+        path: Path to a YAML file under ``configs/optimize/``.
+
+    Returns:
+        ``ClassifyOptimizeConfig`` or ``DetectOptimizeConfig``.
+    """
+    config_path = Path(path).resolve()
+    if not config_path.exists():
+        raise FileNotFoundError(f"Optimize config not found: {config_path}")
+
+    with config_path.open() as f:
+        raw = yaml.safe_load(f) or {}
+    if not isinstance(raw, dict):
+        raise ValueError("Optimize config root must be a mapping")
+
+    exp_raw = _require_mapping(raw, "experiment")
+    model_raw = _require_mapping(raw, "model")
+    export_raw = raw.get("export") or {}
+    if export_raw is not None and not isinstance(export_raw, dict):
+        raise ValueError("export must be a mapping")
+    calib_raw = raw.get("calibration") or {}
+    if not isinstance(calib_raw, dict):
+        raise ValueError("calibration must be a mapping")
+    trt_raw = raw.get("tensorrt") or {}
+    if not isinstance(trt_raw, dict):
+        raise ValueError("tensorrt must be a mapping")
+
+    architecture = str(model_raw.get("architecture", "")).lower()
+    if architecture not in _SUPPORTED_ARCHITECTURES:
+        raise ValueError(
+            f"Unsupported architecture '{architecture}'. "
+            f"Choose from {sorted(_SUPPORTED_ARCHITECTURES)}"
+        )
+
+    variant = str(model_raw.get("variant", ""))
+    if architecture == "resnet" and variant not in _RESNET_BUILDERS:
+        raise ValueError(f"Unknown ResNet variant '{variant}'")
+    if architecture == "efficientnet" and variant not in _EFFICIENTNET_BUILDERS:
+        raise ValueError(f"Unknown EfficientNet variant '{variant}'")
+    if architecture == "yolo" and variant not in _YOLO_VARIANTS:
+        if not variant.endswith(".pt"):
+            raise ValueError(f"Unknown YOLO variant '{variant}'")
+
+    weights = _parse_weights(model_raw)
+    export = _parse_export(export_raw)
+    experiment = _parse_experiment(exp_raw, config_path)
+    tensorrt = _parse_tensorrt(trt_raw)
+
+    if architecture in _CLASSIFY_ARCHITECTURES:
+        num_classes = model_raw.get("num_classes")
+        if num_classes is None:
+            raise ValueError("model.num_classes is required for classifiers")
+        num_classes = int(num_classes)
+        if num_classes <= 0:
+            raise ValueError("model.num_classes must be > 0")
+        return ClassifyOptimizeConfig(
+            experiment=experiment,
+            model=OptimizeModelConfig(
+                architecture=architecture,
+                variant=variant,
+                weights_path=str(weights),
+                num_classes=num_classes,
+            ),
+            export=export,
+            calibration=_parse_classify_calibration(calib_raw, export.formats),
+            tensorrt=tensorrt,
+            source_path=config_path,
+        )
+
+    return DetectOptimizeConfig(
+        experiment=experiment,
+        model=OptimizeModelConfig(
+            architecture=architecture,
+            variant=variant,
+            weights_path=str(weights),
+            num_classes=(
+                int(model_raw["num_classes"])
+                if model_raw.get("num_classes") is not None
+                else None
+            ),
+        ),
+        export=export,
+        calibration=_parse_detect_calibration(calib_raw, export.formats),
+        tensorrt=tensorrt,
+        source_path=config_path,
+    )
