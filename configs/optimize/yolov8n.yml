@@ -1,5 +1,5 @@
 # Export / quantize YOLOv8n.
-# weights_path: null (or omitted) → <output_dir>/best.pt if present, else pretrained.
+# Requires MLflow registry identity from a prior train run.
 experiment:
   name: yolov8n_optimize
   output_dir: models/artifacts/yolov8n_detection
@@ -7,8 +7,10 @@ experiment:
 model:
   architecture: yolo
   variant: yolov8n
-  # null → <output_dir>/best.pt if present, else Ultralytics pretrained weights
   weights_path: null
+  mlflow_model_name: yolov8n_detection
+  # mlflow_model_alias: champion
+  # mlflow_model_version: "1"
 
 export:
   formats: [onnx, onnx_int8, engine_fp16, engine_int8]

@@ -38,6 +38,19 @@ def mlflow_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+def register_local_checkpoint(name: str, checkpoint_path: Path) -> str:
+    """Register ``checkpoint_path`` and return ``models:/name/<version>``."""
+    from models.mlflow_tracking.client import configure_mlflow, log_artifact, start_run
+    from models.mlflow_tracking.lineage import CHECKPOINT_ARTIFACT_PATH
+    from models.mlflow_tracking.registry import register_checkpoint
+
+    configure_mlflow()
+    with start_run(run_name=f"register_{name}", tags={"stage": "train"}) as run:
+        log_artifact(checkpoint_path, artifact_path=CHECKPOINT_ARTIFACT_PATH)
+        run_id = run.info.run_id
+    return register_checkpoint(name=name, run_id=run_id).model_uri
+
+
 class TinyBackbone(nn.Module):
     """Small backbone with named children for freeze tests."""
 

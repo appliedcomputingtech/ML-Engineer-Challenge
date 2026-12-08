@@ -1,7 +1,9 @@
-"""Config-driven export / quantization entrypoint.
+r"""Config-driven export / quantization entrypoint.
 
 Example:
     uv run python -m models.optimize --config configs/optimize/eff.yml
+    uv run python -m models.optimize --config configs/optimize/eff.yml \
+        --model-uri models:/efficientnet_b0_tiny_imagenet/1
 """
 
 from __future__ import annotations
@@ -19,7 +21,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description=(
             "Export and quantize a trained model (ONNX / INT8 ONNX / TensorRT). "
             "TensorRT engines are skipped when CUDA/TensorRT tooling is unavailable. "
-            "Successful artifacts are benchmarked and written to export_metrics.json."
+            "Successful artifacts are benchmarked and written to export_metrics.json. "
+            "Weights must come from an MLflow models:/ URI (YAML or --model-uri)."
         )
     )
     parser.add_argument(
@@ -27,13 +30,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         required=True,
         help="Path to an optimize config YAML under configs/optimize/.",
     )
+    parser.add_argument(
+        "--model-uri",
+        default=None,
+        help=(
+            "MLflow model URI (models:/<name>/<version|alias>). "
+            "Overrides model.weights_path / model.mlflow_* in the YAML."
+        ),
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     """Load optimize config and run the export pipeline."""
     args = parse_args(argv)
-    summary = optimize_from_path(args.config)
+    summary = optimize_from_path(args.config, model_uri=args.model_uri)
 
     print("Optimization complete.")
     print(json.dumps(summary, indent=2, default=str))
@@ -47,6 +58,8 @@ def main(argv: list[str] | None = None) -> int:
     metrics_path = summary.get("export_metrics")
     if metrics_path:
         print(f"Saved metrics to {metrics_path}")
+    if summary.get("mlflow_run_id"):
+        print(f"MLflow run_id={summary['mlflow_run_id']}")
     return 0
 
 

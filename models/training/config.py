@@ -56,24 +56,17 @@ class LoggingConfig:
     save_best_only: bool = True
 
 
-@dataclass
-class MlflowJobConfig:
-    """Per-job MLflow tracking toggle.
-
-    Connection settings live in ``configs/mlflow.yml``.
-    """
-
-    enabled: bool = True
-
-
-def _parse_mlflow_job(raw: dict[str, Any]) -> MlflowJobConfig:
-    """Parse optional top-level ``mlflow:`` mapping from a train YAML."""
-    section = raw.get("mlflow") or {}
+def _reject_disabled_mlflow(raw: dict[str, Any]) -> None:
+    """Train/optimize always log to MLflow; reject an explicit opt-out."""
+    section = raw.get("mlflow")
     if section in (None, ""):
-        return MlflowJobConfig()
+        return
     if not isinstance(section, dict):
         raise ValueError("mlflow must be a mapping")
-    return MlflowJobConfig(enabled=bool(section.get("enabled", True)))
+    if "enabled" in section and not bool(section["enabled"]):
+        raise ValueError(
+            "mlflow.enabled cannot be false; train/optimize always log to MLflow"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -216,7 +209,6 @@ class ClassifyTrainConfig:
     data: ClassifyDataConfig = field(default_factory=ClassifyDataConfig)
     train: ClassifyTrainHyperParams = field(default_factory=ClassifyTrainHyperParams)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
-    mlflow: MlflowJobConfig = field(default_factory=MlflowJobConfig)
     source_path: Path | None = None
 
     @property
@@ -270,7 +262,6 @@ class DetectTrainConfig:
     )
     train: DetectTrainHyperParams = field(default_factory=DetectTrainHyperParams)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
-    mlflow: MlflowJobConfig = field(default_factory=MlflowJobConfig)
     source_path: Path | None = None
 
     @property
@@ -429,6 +420,8 @@ def load_train_config(path: str | Path) -> TrainConfig:
     if not isinstance(raw, dict):
         raise ValueError("Training config root must be a mapping")
 
+    _reject_disabled_mlflow(raw)
+
     model_raw = _require_mapping(raw, "model")
     architecture = str(model_raw.get("architecture", "resnet")).lower()
 
@@ -522,7 +515,6 @@ def _load_classify_config(
         data=data,
         train=train,
         logging=_parse_logging(log_raw),
-        mlflow=_parse_mlflow_job(raw),
         source_path=config_path.resolve(),
     )
 
@@ -567,7 +559,6 @@ def _load_detect_config(
         data=data,
         train=train,
         logging=_parse_logging(log_raw),
-        mlflow=_parse_mlflow_job(raw),
         source_path=config_path.resolve(),
     )
 

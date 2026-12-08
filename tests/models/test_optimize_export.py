@@ -29,6 +29,17 @@ from models.optimization.tensorrt_utils import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _disable_optimize_mlflow_logging(monkeypatch):
+    """Keep path-based optimize tests from writing to the real MLflow store."""
+    from models.mlflow_tracking.stage_runs import OptimizeTrackingResult
+
+    monkeypatch.setattr(
+        "models.optimization.pipeline.log_optimize_run",
+        lambda *args, **kwargs: OptimizeTrackingResult(run_id="test-optimize-run"),
+    )
+
+
 @pytest.fixture
 def tiny_checkpoint(tmp_path: Path) -> Path:
     model = EfficientNetModel(
@@ -42,7 +53,12 @@ def tiny_checkpoint(tmp_path: Path) -> Path:
     return path
 
 
-def test_classifier_onnx_export_skips_tensorrt(tmp_path: Path, tiny_checkpoint: Path):
+def test_classifier_onnx_export_skips_tensorrt(
+    tmp_path: Path, tiny_checkpoint: Path, mlflow_env: Path
+):
+    from tests.models.conftest import register_local_checkpoint
+
+    model_uri = register_local_checkpoint("eff_opt_export", tiny_checkpoint)
     out_dir = tmp_path / "artifacts"
     cfg = {
         "experiment": {"name": "eff_opt", "output_dir": str(out_dir)},
@@ -51,6 +67,7 @@ def test_classifier_onnx_export_skips_tensorrt(tmp_path: Path, tiny_checkpoint: 
             "variant": "efficientnet_b0",
             "num_classes": 5,
             "weights_path": str(tiny_checkpoint),
+            "mlflow_model_uri": model_uri,
         },
         "export": {
             "formats": ["onnx", "engine_fp16"],
@@ -153,8 +170,11 @@ def test_ort_calibration_reader_limits_batches():
 
 
 def test_classifier_int8_path_with_mocked_quantize(
-    tmp_path: Path, tiny_checkpoint: Path
+    tmp_path: Path, tiny_checkpoint: Path, mlflow_env: Path
 ):
+    from tests.models.conftest import register_local_checkpoint
+
+    model_uri = register_local_checkpoint("eff_int8_export", tiny_checkpoint)
     calib_root = tmp_path / "calib"
     (calib_root / "class_a").mkdir(parents=True)
     cfg = {
@@ -164,6 +184,7 @@ def test_classifier_int8_path_with_mocked_quantize(
             "variant": "efficientnet_b0",
             "num_classes": 5,
             "weights_path": str(tiny_checkpoint),
+            "mlflow_model_uri": model_uri,
         },
         "export": {
             "formats": ["onnx", "onnx_int8"],

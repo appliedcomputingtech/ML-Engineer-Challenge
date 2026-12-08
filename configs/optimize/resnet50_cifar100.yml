@@ -1,5 +1,5 @@
 # Export / quantize ResNet-50 (CIFAR-100 head size).
-# weights_path: null (or omitted) → <output_dir>/best.pt if present, else pretrained.
+# Requires MLflow registry identity from a prior train run.
 experiment:
   name: resnet50_cifar100_optimize
   output_dir: models/artifacts/resnet50_cifar100_head_only
@@ -8,8 +8,10 @@ model:
   architecture: resnet
   variant: resnet50
   num_classes: 100
-  # null → <output_dir>/best.pt if present, else ImageNet pretrained + fresh head
   weights_path: null
+  mlflow_model_name: resnet50_cifar100_head_only
+  # mlflow_model_alias: champion
+  # mlflow_model_version: "1"
 
 export:
   formats: [onnx, onnx_int8, engine_fp16, engine_int8]

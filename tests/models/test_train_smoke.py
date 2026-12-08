@@ -108,8 +108,6 @@ def _write_train_config(
             },
         },
         "logging": {"log_every_n_steps": 1},
-        # Smoke tests that do not opt into MLflow keep tracking off.
-        "mlflow": {"enabled": False},
     }
     path.write_text(yaml.dump(payload))
     return path
@@ -168,7 +166,23 @@ def test_early_stopping_stops_when_monitor_plateaus(smoke_paths):
 
 def test_train_cli_dispatches_classifier(smoke_paths):
     config_path, _ = smoke_paths
-    with patch("models.train.train_classifier") as mock_train:
+    fake_tracking = type(
+        "T",
+        (),
+        {
+            "run_id": "r",
+            "model_uri": "models:/smoke/1",
+            "registered_name": "smoke",
+            "version": "1",
+        },
+    )()
+    with (
+        patch("models.train.train_classifier") as mock_train,
+        patch(
+            "models.train.log_and_register_train",
+            return_value=fake_tracking,
+        ) as mock_log,
+    ):
         mock_train.return_value = {
             "output_dir": "/tmp/out",
             "best_checkpoint": "/tmp/out/best.pt",
@@ -176,6 +190,7 @@ def test_train_cli_dispatches_classifier(smoke_paths):
         }
         assert main(["--config", str(config_path)]) == 0
         mock_train.assert_called_once()
+        mock_log.assert_called_once()
 
 
 def test_train_cli_dispatches_yolo(tmp_path: Path):
@@ -185,14 +200,34 @@ def test_train_cli_dispatches_yolo(tmp_path: Path):
     config_path.write_text(
         yaml.dump(
             {
+                "experiment": {
+                    "name": "yolo_smoke",
+                    "output_dir": str(tmp_path / "out"),
+                },
                 "model": {"architecture": "yolo", "variant": "yolov8n"},
                 "data": {"yolo_data_yaml": str(data_yaml)},
                 "train": {"epochs": 1, "amp": False},
-                "mlflow": {"enabled": False},
+                "logging": {},
             }
         )
     )
-    with patch("models.train.train_yolo") as mock_train:
+    fake_tracking = type(
+        "T",
+        (),
+        {
+            "run_id": "r",
+            "model_uri": "models:/yolo_smoke/1",
+            "registered_name": "yolo_smoke",
+            "version": "1",
+        },
+    )()
+    with (
+        patch("models.train.train_yolo") as mock_train,
+        patch(
+            "models.train.log_and_register_train",
+            return_value=fake_tracking,
+        ),
+    ):
         mock_train.return_value = {
             "output_dir": str(tmp_path / "out"),
             "best_checkpoint": str(tmp_path / "out" / "best.pt"),

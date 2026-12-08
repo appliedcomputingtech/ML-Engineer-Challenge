@@ -1,5 +1,9 @@
 # Export / quantize EfficientNet-B0 (Tiny ImageNet head size).
-# weights_path: null (or omitted) → <output_dir>/best.pt if present, else pretrained.
+#
+# Requires an MLflow-registered train checkpoint:
+#   model.mlflow_model_uri  OR  model.mlflow_model_name (+ optional version/alias)
+# Optional model.weights_path overrides the downloaded file with a local path.
+# CLI: --model-uri models:/efficientnet_b0_tiny_imagenet/1
 experiment:
   name: efficientnet_b0_tiny_imagenet_optimize
   output_dir: models/artifacts/efficientnet_b0_tiny_imagenet
@@ -8,8 +12,11 @@ model:
   architecture: efficientnet
   variant: efficientnet_b0
   num_classes: 200
-  # null → <output_dir>/best.pt if present, else ImageNet pretrained + fresh head
   weights_path: null
+  mlflow_model_name: efficientnet_b0_tiny_imagenet
+  # Prefer champion when set by validate/promote; else latest registered version.
+  # mlflow_model_alias: champion
+  # mlflow_model_version: "1"
 
 export:
   formats: [onnx, onnx_int8, engine_fp16, engine_int8]

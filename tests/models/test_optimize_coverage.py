@@ -497,6 +497,7 @@ def test_config_validation_edge_cases(tmp_path: Path):
             "variant": "efficientnet_b0",
             "num_classes": 2,
             "weights_path": str(weights),
+            "mlflow_model_uri": "models:/test_model/1",
         },
         "export": {"formats": ["onnx"]},
     }
@@ -541,6 +542,7 @@ def test_config_validation_edge_cases(tmp_path: Path):
             "variant": "resnet999",
             "num_classes": 2,
             "weights_path": str(weights),
+            "mlflow_model_uri": "models:/test_model/1",
         },
     }
     with pytest.raises(ValueError, match="Unknown ResNet variant"):
@@ -552,6 +554,7 @@ def test_config_validation_edge_cases(tmp_path: Path):
             "architecture": "yolo",
             "variant": "yolo-not-real",
             "weights_path": str(weights),
+            "mlflow_model_uri": "models:/test_model/1",
         },
     }
     with pytest.raises(ValueError, match="Unknown YOLO variant"):
@@ -582,9 +585,11 @@ def test_config_validation_edge_cases(tmp_path: Path):
     }
     loaded_null = load_optimize_config(dump(payload))
     assert loaded_null.model.weights_path is None
+    assert loaded_null.model.mlflow_model_uri == "models:/test_model/1"
 
-    # weights_path omitted → pretrained default
+    # weights_path omitted; MLflow identity still required / retained
     payload = {**base}
     payload["model"] = {k: v for k, v in base["model"].items() if k != "weights_path"}
     loaded_omitted = load_optimize_config(dump(payload))
     assert loaded_omitted.model.weights_path is None
+    assert loaded_omitted.model.mlflow_model_uri == "models:/test_model/1"

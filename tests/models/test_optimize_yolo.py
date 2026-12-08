@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
 import yaml
 
 from models.optimization.config import (
@@ -14,6 +15,16 @@ from models.optimization.config import (
 from models.optimization.pipeline import run_optimize
 from models.optimization.tensorrt_utils import TensorRTStatus
 from models.optimization.yolo_export import resolve_export_path
+
+
+@pytest.fixture(autouse=True)
+def _disable_optimize_mlflow_logging(monkeypatch):
+    from models.mlflow_tracking.stage_runs import OptimizeTrackingResult
+
+    monkeypatch.setattr(
+        "models.optimization.pipeline.log_optimize_run",
+        lambda *args, **kwargs: OptimizeTrackingResult(run_id="test-optimize-run"),
+    )
 
 
 def test_resolve_export_path_from_string(tmp_path: Path):
@@ -73,10 +84,15 @@ def test_resolve_export_path_searches_multiple_dirs(tmp_path: Path):
     assert resolved == onnx
 
 
-def test_yolo_onnx_export_copies_and_skips_engines(tmp_path: Path, monkeypatch):
+def test_yolo_onnx_export_copies_and_skips_engines(
+    tmp_path: Path, monkeypatch, mlflow_env: Path
+):
+    from tests.models.conftest import register_local_checkpoint
+
     monkeypatch.chdir(tmp_path)
     weights = tmp_path / "best.pt"
     weights.write_bytes(b"weights")
+    model_uri = register_local_checkpoint("yolo_opt_export", weights)
     produced_onnx = tmp_path / "best.onnx"
 
     mock_model = MagicMock()
@@ -93,6 +109,7 @@ def test_yolo_onnx_export_copies_and_skips_engines(tmp_path: Path, monkeypatch):
             "architecture": "yolo",
             "variant": "yolov8n",
             "weights_path": str(weights),
+            "mlflow_model_uri": model_uri,
         },
         "export": {
             "formats": ["onnx", "engine_fp16"],
@@ -133,10 +150,13 @@ def test_yolo_onnx_export_copies_and_skips_engines(tmp_path: Path, monkeypatch):
     mock_model.export.assert_called()
 
 
-def test_yolo_int8_onnx_export_mocked(tmp_path: Path, monkeypatch):
+def test_yolo_int8_onnx_export_mocked(tmp_path: Path, monkeypatch, mlflow_env: Path):
+    from tests.models.conftest import register_local_checkpoint
+
     monkeypatch.chdir(tmp_path)
     weights = tmp_path / "best.pt"
     weights.write_bytes(b"weights")
+    model_uri = register_local_checkpoint("yolo_int8_export", weights)
     data_yaml = tmp_path / "data.yaml"
     data_yaml.write_text("path: .\ntrain: images\nval: images\nnames: {0: a}\n")
     int8_onnx = tmp_path / "best_int8.onnx"
@@ -157,6 +177,7 @@ def test_yolo_int8_onnx_export_mocked(tmp_path: Path, monkeypatch):
             "architecture": "yolo",
             "variant": "yolov8n",
             "weights_path": str(weights),
+            "mlflow_model_uri": model_uri,
         },
         "export": {"formats": ["onnx_int8"], "image_size": 640},
         "calibration": {"yolo_data_yaml": str(data_yaml)},

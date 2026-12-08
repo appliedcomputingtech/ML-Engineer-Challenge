@@ -30,14 +30,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _maybe_log_train_to_mlflow(config: TrainConfig, summary: dict) -> dict:
-    """Register the train run in MLflow when enabled; enrich summary with URIs."""
-    tracking = log_and_register_train(
-        build_train_run_spec(config, summary),
-        enabled=config.mlflow.enabled,
-    )
-    if tracking is None:
-        return summary
+def _log_train_to_mlflow(config: TrainConfig, summary: dict) -> dict:
+    """Register the train run in MLflow and enrich the summary with URIs."""
+    tracking = log_and_register_train(build_train_run_spec(config, summary))
     enriched = {
         **summary,
         "mlflow_run_id": tracking.run_id,
@@ -66,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         summary = train_classifier(config)
 
-    summary = _maybe_log_train_to_mlflow(config, summary)
+    summary = _log_train_to_mlflow(config, summary)
 
     print("Training complete.")
     print(json.dumps({k: v for k, v in summary.items() if k != "history"}, indent=2))

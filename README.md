@@ -104,12 +104,7 @@ uv run python -m models.train --config configs/train/resnet50_cifar100.yml
 
 Configs load as `ClassifyTrainConfig` (`resnet` / `efficientnet`) with freeze policy, datasets, Albumentations recipes, and optimizer/scheduler/AMP/grad-clip knobs. Each run copies the train config (and transform recipe) into `output_dir` and writes checkpoints plus `metrics.json`.
 
-After a successful train, the CLI also logs an MLflow run (`stage=train`), uploads config/metrics/`best.pt`, and registers a model version named after `experiment.name`. It prints `mlflow_run_id` and `models:/<name>/<version>`. Training does **not** set the `champion` alias. Disable with:
-
-```yaml
-mlflow:
-  enabled: false
-```
+After a successful train, the CLI also logs an MLflow run (`stage=train`), uploads config/metrics/`best.pt`, and registers a model version named after `experiment.name`. It prints `mlflow_run_id` and `models:/<name>/<version>`. Training does **not** set the `champion` alias. Tracking is always on (`mlflow.enabled: false` is rejected).
 
 YOLO is available via `YoloModel` for inference on COCO sample images. Optional detection *training* is supported by `DetectTrainConfig` / `train_yolo` if you supply your own Ultralytics data YAML (`data.yolo_data_yaml`) with labels.
 
@@ -152,10 +147,9 @@ Legacy scalars still work: `amp: true` and `grad_clip: 1.0`.
 
 ## Optimization (export / quantization)
 
-Typical flow (pretrained weights if `weights_path` is omitted; use a trained checkpoint when available):
+Typical flow (train registers to MLflow; optimize loads that registered model):
 
 ```bash
-# Optional training for classifiers:
 make train CONFIG=configs/train/efficientnet_b0_tiny_imagenet.yml
 
 make optimize CONFIG=configs/optimize/efficientnet_b0_tiny_imagenet.yml
@@ -170,9 +164,13 @@ Export ONNX (and optional INT8 / TensorRT) from a YAML under `configs/optimize/`
 make optimize CONFIG=configs/optimize/efficientnet_b0_tiny_imagenet.yml
 # Or:
 uv run python -m models.optimize --config configs/optimize/efficientnet_b0_tiny_imagenet.yml
+# Override registry identity:
+uv run python -m models.optimize \
+  --config configs/optimize/efficientnet_b0_tiny_imagenet.yml \
+  --model-uri models:/efficientnet_b0_tiny_imagenet/1
 ```
 
-If `model.weights_path` is omitted or `null`, optimize first looks for `<output_dir>/best.pt` (so a prior `make train` is picked up automatically). If that file is missing, it loads **pretrained** defaults (ImageNet backbone + task-sized head for classifiers; Ultralytics variant weights for YOLO). You can still set `weights_path` explicitly to any checkpoint. Calibration still needs a dataset (classifiers) or `yolo_data_yaml` (YOLO, from `coco_sample`). Artifacts are written under `<output_dir>/export/`:
+Optimize **requires** an MLflow model reference: `model.mlflow_model_uri` or `model.mlflow_model_name` (+ optional version/alias), or CLI `--model-uri`. Optional `model.weights_path` overrides the downloaded checkpoint with a local file. There is no pretrained / `<output_dir>/best.pt` fallthrough. Train and optimize always log to MLflow (`mlflow.enabled: false` is rejected). Calibration still needs a dataset (classifiers) or `yolo_data_yaml` (YOLO, from `coco_sample`). Artifacts are written under `<output_dir>/export/`:
 
 - `model.onnx` — fp32 ONNX
 - `model_int8.onnx` — ORT static INT8 (classifiers) or Ultralytics INT8 ONNX (YOLO)
@@ -214,7 +212,7 @@ Defaults live in [`configs/mlflow.yml`](configs/mlflow.yml):
 
 Override with `MLFLOW_TRACKING_URI`, `MLFLOW_ARTIFACT_ROOT`, `MLFLOW_EXPERIMENT_NAME`, or `MLFLOW_CONFIG_PATH`. Helpers live in `models/mlflow_tracking/` (`configure_mlflow`, `start_run`, `register_checkpoint`, `resolve_model_uri`, `set_alias`). Registry aliases used by later pipelines: `champion` (release pin), `challenger` (A/B candidate). Train/optimize must not set `champion`; only a passing validate (or A/B promote) will.
 
-`models/mlflow/` is gitignored. Train already logs/registers via `models.mlflow_tracking.stage_runs`; optimize/validate wiring comes in later PRs.
+`models/mlflow/` is gitignored. Train always logs/registers via `models.mlflow_tracking.stage_runs`; optimize always resolves a registry model and logs a `stage=optimize` run.
 
 ## Development notes
 

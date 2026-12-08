@@ -22,7 +22,7 @@ from models.optimization.formats import (
     INT8_FORMATS,
     SUPPORTED_FORMATS,
 )
-from models.training.config import DatasetSpec
+from models.training.config import DatasetSpec, _reject_disabled_mlflow
 
 _CLASSIFY_ARCHITECTURES = frozenset({"resnet", "efficientnet"})
 _DETECT_ARCHITECTURES = frozenset({"yolo"})
@@ -42,14 +42,19 @@ class OptimizeExperimentConfig:
 class OptimizeModelConfig:
     """Model to export.
 
-    When ``weights_path`` is ``None``, exporters load ImageNet / Ultralytics
-    pretrained weights for ``variant`` (classifiers still use ``num_classes``).
+    Requires an MLflow registry identity (``mlflow_model_uri`` or
+    ``mlflow_model_name``, or CLI ``--model-uri``). Optional ``weights_path``
+    overrides the downloaded checkpoint with a local file.
     """
 
     architecture: str
     variant: str
     weights_path: str | None = None
     num_classes: int | None = None
+    mlflow_model_uri: str | None = None
+    mlflow_model_name: str | None = None
+    mlflow_model_version: str | None = None
+    mlflow_model_alias: str | None = None
 
 
 @dataclass
@@ -168,24 +173,56 @@ def _parse_tensorrt(trt_raw: dict[str, Any]) -> TensorRTConfig:
     return TensorRTConfig(workspace_gb=float(trt_raw.get("workspace_gb", 4.0)))
 
 
-def _parse_weights(model_raw: dict[str, Any], *, output_dir: str) -> str | None:
-    """Return a resolved checkpoint path, or ``None`` for pretrained defaults.
+def _parse_weights(model_raw: dict[str, Any]) -> str | None:
+    """Return an explicit checkpoint path, or ``None`` if omitted.
 
-    Resolution order:
-    1. Explicit ``weights_path`` (must exist).
-    2. If omitted/``null``: ``<output_dir>/best.pt`` when present (post-train).
-    3. Otherwise ``None`` → exporters load pretrained defaults.
+    Auto ``<output_dir>/best.pt`` and MLflow downloads are resolved at
+    optimize runtime (see ``resolve_optimize_checkpoint``).
     """
     weights_path = model_raw.get("weights_path")
     if weights_path is None or weights_path == "":
-        auto_best = Path(output_dir) / "best.pt"
-        if auto_best.exists():
-            return str(auto_best.resolve())
         return None
     weights = Path(str(weights_path))
     if not weights.exists():
         raise FileNotFoundError(f"model.weights_path not found: {weights}")
     return str(weights.resolve())
+
+
+def _parse_mlflow_model_fields(model_raw: dict[str, Any]) -> dict[str, str | None]:
+    """Parse required MLflow registry identity fields from ``model:``."""
+    uri = model_raw.get("mlflow_model_uri")
+    name = model_raw.get("mlflow_model_name")
+    version = model_raw.get("mlflow_model_version")
+    alias = model_raw.get("mlflow_model_alias")
+    uri_s = str(uri).strip() if uri not in (None, "") else None
+    name_s = str(name).strip() if name not in (None, "") else None
+    version_s = str(version).strip() if version not in (None, "") else None
+    alias_s = str(alias).strip() if alias not in (None, "") else None
+    if uri_s and name_s:
+        raise ValueError(
+            "Provide only one of model.mlflow_model_uri or model.mlflow_model_name"
+        )
+    if version_s and alias_s:
+        raise ValueError(
+            "Provide only one of model.mlflow_model_version "
+            "or model.mlflow_model_alias"
+        )
+    if (version_s or alias_s) and not name_s and not uri_s:
+        raise ValueError(
+            "model.mlflow_model_version/alias require model.mlflow_model_name "
+            "or model.mlflow_model_uri"
+        )
+    if not uri_s and not name_s:
+        raise ValueError(
+            "Optimize requires model.mlflow_model_uri or model.mlflow_model_name "
+            "(or CLI --model-uri)"
+        )
+    return {
+        "mlflow_model_uri": uri_s,
+        "mlflow_model_name": name_s,
+        "mlflow_model_version": version_s,
+        "mlflow_model_alias": alias_s,
+    }
 
 
 def _parse_classify_calibration(
@@ -251,11 +288,18 @@ def _parse_detect_calibration(
     )
 
 
-def load_optimize_config(path: str | Path) -> OptimizeConfig:
+def load_optimize_config(
+    path: str | Path,
+    *,
+    model_uri: str | None = None,
+) -> OptimizeConfig:
     """Load an optimize YAML into a classify or detect config.
 
     Args:
         path: Path to a YAML file under ``configs/optimize/``.
+        model_uri: Optional ``models:/name/version`` override (CLI ``--model-uri``).
+            Applied before ``weights_path`` existence checks so a stale local
+            checkpoint cannot block the override.
 
     Returns:
         ``ClassifyOptimizeConfig`` or ``DetectOptimizeConfig``.
@@ -269,6 +313,8 @@ def load_optimize_config(path: str | Path) -> OptimizeConfig:
     if not isinstance(raw, dict):
         raise ValueError("Optimize config root must be a mapping")
 
+    _reject_disabled_mlflow(raw)
+
     exp_raw = _require_mapping(raw, "experiment")
     model_raw = _require_mapping(raw, "model")
     export_raw = raw.get("export") or {}
@@ -280,6 +326,17 @@ def load_optimize_config(path: str | Path) -> OptimizeConfig:
     trt_raw = raw.get("tensorrt") or {}
     if not isinstance(trt_raw, dict):
         raise ValueError("tensorrt must be a mapping")
+
+    if model_uri:
+        # CLI override wins over YAML weights / MLflow identity fields.
+        model_raw = {
+            **model_raw,
+            "weights_path": None,
+            "mlflow_model_uri": model_uri,
+            "mlflow_model_name": None,
+            "mlflow_model_version": None,
+            "mlflow_model_alias": None,
+        }
 
     architecture = str(model_raw.get("architecture", "")).lower()
     if architecture not in _SUPPORTED_ARCHITECTURES:
@@ -299,7 +356,8 @@ def load_optimize_config(path: str | Path) -> OptimizeConfig:
 
     export = _parse_export(export_raw)
     experiment = _parse_experiment(exp_raw, config_path)
-    weights_path = _parse_weights(model_raw, output_dir=experiment.output_dir)
+    weights_path = _parse_weights(model_raw)
+    mlflow_fields = _parse_mlflow_model_fields(model_raw)
     tensorrt = _parse_tensorrt(trt_raw)
 
     if architecture in _CLASSIFY_ARCHITECTURES:
@@ -316,6 +374,7 @@ def load_optimize_config(path: str | Path) -> OptimizeConfig:
                 variant=variant,
                 weights_path=weights_path,
                 num_classes=num_classes,
+                **mlflow_fields,
             ),
             export=export,
             calibration=_parse_classify_calibration(calib_raw, export.formats),
@@ -334,6 +393,7 @@ def load_optimize_config(path: str | Path) -> OptimizeConfig:
                 if model_raw.get("num_classes") is not None
                 else None
             ),
+            **mlflow_fields,
         ),
         export=export,
         calibration=_parse_detect_calibration(calib_raw, export.formats),

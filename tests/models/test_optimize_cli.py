@@ -28,7 +28,7 @@ def test_main_prints_summary_and_skipped(capsys):
         code = main(["--config", "configs/optimize/eff.yml"])
 
     assert code == 0
-    mocked.assert_called_once_with("configs/optimize/eff.yml")
+    mocked.assert_called_once_with("configs/optimize/eff.yml", model_uri=None)
     out = capsys.readouterr().out
     assert "Optimization complete." in out
     assert "engine_fp16" in out
@@ -37,6 +37,34 @@ def test_main_prints_summary_and_skipped(capsys):
     assert "model.onnx" in out
     assert "cpu=2.250 ms" in out
     assert "Saved metrics to models/artifacts/x/export/export_metrics.json" in out
+
+
+def test_parse_args_model_uri():
+    args = parse_args(
+        ["--config", "configs/optimize/eff.yml", "--model-uri", "models:/demo/1"]
+    )
+    assert args.model_uri == "models:/demo/1"
+
+
+def test_main_passes_model_uri(capsys):
+    with patch(
+        "models.optimize.optimize_from_path",
+        return_value={"artifacts": {}, "skipped": {}, "metrics": {"files": {}}},
+    ) as mocked:
+        assert (
+            main(
+                [
+                    "--config",
+                    "configs/optimize/eff.yml",
+                    "--model-uri",
+                    "models:/demo/1",
+                ]
+            )
+            == 0
+        )
+    mocked.assert_called_once_with(
+        "configs/optimize/eff.yml", model_uri="models:/demo/1"
+    )
 
 
 def test_optimization_package_lazy_pipeline_exports():
@@ -63,6 +91,7 @@ def test_optimize_from_path_wires_loader(tmp_path):
                 "  variant: efficientnet_b0",
                 "  num_classes: 3",
                 f"  weights_path: {weights}",
+                "  mlflow_model_uri: models:/test_model/1",
                 "export:",
                 "  formats: [onnx]",
                 "calibration: {}",
@@ -80,3 +109,38 @@ def test_optimize_from_path_wires_loader(tmp_path):
     mocked.assert_called_once()
     config_arg = mocked.call_args.args[0]
     assert config_arg.model.variant == "efficientnet_b0"
+
+
+def test_optimize_from_path_model_uri_ignores_missing_weights(tmp_path):
+    from models.optimization.pipeline import optimize_from_path
+
+    cfg = tmp_path / "opt.yml"
+    missing = tmp_path / "gone.pt"
+    cfg.write_text(
+        "\n".join(
+            [
+                "experiment:",
+                "  name: opt",
+                f"  output_dir: {tmp_path / 'out'}",
+                "model:",
+                "  architecture: efficientnet",
+                "  variant: efficientnet_b0",
+                "  num_classes: 3",
+                f"  weights_path: {missing}",
+                "  mlflow_model_uri: models:/test_model/1",
+                "export:",
+                "  formats: [onnx]",
+                "calibration: {}",
+            ]
+        )
+    )
+
+    with patch(
+        "models.optimization.pipeline.run_optimize",
+        return_value={"export_dir": str(tmp_path / "out" / "export")},
+    ) as mocked:
+        optimize_from_path(cfg, model_uri="models:/demo/1")
+
+    config_arg = mocked.call_args.args[0]
+    assert config_arg.model.weights_path is None
+    assert config_arg.model.mlflow_model_uri == "models:/demo/1"

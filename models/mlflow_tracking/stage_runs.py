@@ -23,6 +23,7 @@ from models.mlflow_tracking.lineage import (
     CHECKPOINT_ARTIFACT_PATH,
     MODEL_TYPE_CLASSIFICATION,
     MODEL_TYPE_DETECTION,
+    STAGE_OPTIMIZE,
     STAGE_TRAIN,
     lineage_tags,
 )
@@ -38,7 +39,6 @@ class TrainTrackingResult:
     model_uri: str
     registered_name: str
     version: str
-    enabled: bool = True
 
 
 @dataclass(frozen=True)
@@ -75,29 +75,23 @@ def _copy_checkpoint_for_logging(checkpoint_path: Path) -> tuple[Path, Path]:
 def log_and_register_train(
     spec: TrainRunSpec,
     *,
-    enabled: bool = True,
     settings: MlflowSettings | None = None,
-) -> TrainTrackingResult | None:
+) -> TrainTrackingResult:
     """Log a train run, upload artifacts, and register the checkpoint.
 
-    Does **not** set the ``champion`` alias. When ``enabled`` is False, returns
-    ``None`` without contacting MLflow.
+    Does **not** set the ``champion`` alias. Tracking is always required.
 
     Args:
         spec: Train run metadata, metrics, and artifact paths.
-        enabled: When False, skip tracking entirely.
         settings: Optional MLflow settings (tests inject tmp stores).
 
     Returns:
-        ``TrainTrackingResult`` when logging ran; ``None`` when disabled.
+        ``TrainTrackingResult`` with run and registry identifiers.
 
     Raises:
         FileNotFoundError: If the checkpoint path is missing.
-        Exception: Any MLflow / IO failure when ``enabled`` is True (fail-hard).
+        Exception: Any MLflow / IO failure (fail-hard).
     """
-    if not enabled:
-        return None
-
     if spec.model_type not in {
         MODEL_TYPE_CLASSIFICATION,
         MODEL_TYPE_DETECTION,
@@ -156,5 +150,98 @@ def log_and_register_train(
         model_uri=registered.model_uri,
         registered_name=registered.name,
         version=registered.version,
-        enabled=True,
     )
+
+
+@dataclass(frozen=True)
+class OptimizeTrackingResult:
+    """Identifiers produced by a successful optimize logging pass."""
+
+    run_id: str
+
+
+@dataclass(frozen=True)
+class OptimizeRunSpec:
+    """Inputs for ``log_optimize_run``."""
+
+    experiment_name: str
+    model_type: str
+    architecture: str
+    variant: str
+    params: Mapping[str, Any]
+    metrics: Mapping[str, float | int]
+    artifacts: Sequence[tuple[str | Path, str | None]] = ()
+    source_run_id: str | None = None
+    config_path: str | Path | None = None
+    candidate_model_uri: str | None = None
+    dataset_name: str | None = None
+    dataset_root: str | None = None
+    dataset_split: str | None = None
+
+
+def flatten_export_file_metrics(export_metrics: Mapping[str, Any]) -> dict[str, float]:
+    """Turn export_metrics.json-style payload into scalar MLflow metrics."""
+    flat: dict[str, float] = {}
+    files = export_metrics.get("files") if isinstance(export_metrics, Mapping) else None
+    if not isinstance(files, dict):
+        return flat
+    for file_name, entry in files.items():
+        if not isinstance(entry, Mapping):
+            continue
+        stem = str(file_name).replace(".", "_")
+        for key in ("size_mb", "latency_ms_cpu", "latency_ms_gpu"):
+            value = entry.get(key)
+            if isinstance(value, (int, float)):
+                flat[f"{stem}__{key}"] = float(value)
+                if key not in flat and "model_onnx" == stem:
+                    flat[key] = float(value)
+    return flat
+
+
+def log_optimize_run(
+    spec: OptimizeRunSpec,
+    *,
+    settings: MlflowSettings | None = None,
+) -> OptimizeTrackingResult:
+    """Log an optimize run with export artifacts and latency/size metrics.
+
+    Does **not** register a new model version or set ``champion``.
+    Tracking is always required.
+    """
+    if spec.model_type not in {
+        MODEL_TYPE_CLASSIFICATION,
+        MODEL_TYPE_DETECTION,
+    }:
+        raise ValueError(f"Unsupported model_type {spec.model_type!r}")
+
+    configure_mlflow(settings)
+    tags = lineage_tags(
+        stage=STAGE_OPTIMIZE,
+        model_type=spec.model_type,
+        architecture=spec.architecture,
+        variant=spec.variant,
+        source_run_id=spec.source_run_id,
+        config_path=str(spec.config_path) if spec.config_path else None,
+        candidate_model_uri=spec.candidate_model_uri,
+        dataset_name=spec.dataset_name,
+        dataset_root=spec.dataset_root,
+        dataset_split=spec.dataset_split,
+    )
+
+    with start_run(
+        run_name=f"{spec.experiment_name}_optimize",
+        tags=tags,
+        params=spec.params,
+    ) as run:
+        run_id = run.info.run_id
+        if spec.metrics:
+            log_metrics(spec.metrics)
+
+        for path, artifact_subdir in spec.artifacts:
+            local = Path(path)
+            if local.is_file():
+                log_artifact(local, artifact_path=artifact_subdir)
+            elif local.is_dir():
+                log_artifacts(local, artifact_path=artifact_subdir)
+
+    return OptimizeTrackingResult(run_id=run_id)

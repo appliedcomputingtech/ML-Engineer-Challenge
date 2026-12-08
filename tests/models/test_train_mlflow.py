@@ -11,7 +11,6 @@ from mlflow.exceptions import MlflowException
 from PIL import Image
 
 from models.mlflow_tracking.lineage import ALIAS_CHAMPION, STAGE_TRAIN
-from models.mlflow_tracking.stage_runs import TrainRunSpec, log_and_register_train
 from models.train import main
 from models.training.config import load_train_config
 
@@ -65,7 +64,6 @@ def _write_train_config(
     val_root: Path,
     recipe: Path,
     output_dir: Path,
-    mlflow_enabled: bool,
 ) -> Path:
     path.write_text(
         yaml.dump(
@@ -108,7 +106,6 @@ def _write_train_config(
                     "grad_clip": {"enabled": False},
                 },
                 "logging": {"log_every_n_steps": 1},
-                "mlflow": {"enabled": mlflow_enabled},
             }
         )
     )
@@ -127,7 +124,6 @@ def train_mlflow_paths(tmp_path: Path, mlflow_env: Path):
         val_root=val_root,
         recipe=recipe,
         output_dir=output_dir,
-        mlflow_enabled=True,
     )
     return config_path, output_dir, mlflow_env
 
@@ -149,50 +145,7 @@ def test_train_cli_registers_model_without_champion(train_mlflow_paths):
         client.get_model_version_by_alias("mlflow_smoke", ALIAS_CHAMPION)
 
 
-def test_mlflow_disabled_skips_registry(tmp_path: Path, mlflow_env: Path):
-    train_root = _make_image_folder(tmp_path / "train")
-    val_root = _make_image_folder(tmp_path / "val")
-    recipe = _write_recipe(tmp_path / "recipe.yml")
-    output_dir = tmp_path / "out"
-    # Unique registered name so a leaked store cannot false-positive.
-    config_path = _write_train_config(
-        tmp_path / "train.yml",
-        train_root=train_root,
-        val_root=val_root,
-        recipe=recipe,
-        output_dir=output_dir,
-        mlflow_enabled=False,
-    )
-    # Override experiment name in the written YAML for isolation.
-    payload = yaml.safe_load(config_path.read_text())
-    payload["experiment"]["name"] = "mlflow_disabled_smoke"
-    config_path.write_text(yaml.dump(payload))
-
-    assert main(["--config", str(config_path)]) == 0
-    assert (output_dir / "best.pt").exists()
-    client = MlflowClient()
-    assert client.search_model_versions("name='mlflow_disabled_smoke'") == []
-
-
-def test_log_and_register_train_disabled_returns_none(tmp_path: Path):
-    ckpt = tmp_path / "best.pt"
-    ckpt.write_bytes(b"x")
-    result = log_and_register_train(
-        TrainRunSpec(
-            experiment_name="x",
-            model_type="classification",
-            architecture="resnet",
-            variant="resnet18",
-            checkpoint_path=ckpt,
-            params={},
-            metrics={},
-        ),
-        enabled=False,
-    )
-    assert result is None
-
-
-def test_load_train_config_mlflow_defaults(tmp_path: Path):
+def test_load_train_config_rejects_disabled_mlflow(tmp_path: Path):
     train_root = _make_image_folder(tmp_path / "train")
     val_root = _make_image_folder(tmp_path / "val")
     recipe = _write_recipe(tmp_path / "recipe.yml")
@@ -227,8 +180,9 @@ def test_load_train_config_mlflow_defaults(tmp_path: Path):
                     "scheduler": {"name": "none"},
                 },
                 "logging": {},
+                "mlflow": {"enabled": False},
             }
         )
     )
-    config = load_train_config(config_path)
-    assert config.mlflow.enabled is True
+    with pytest.raises(ValueError, match="mlflow.enabled cannot be false"):
+        load_train_config(config_path)
