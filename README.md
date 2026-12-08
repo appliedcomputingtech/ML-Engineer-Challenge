@@ -104,6 +104,13 @@ uv run python -m models.train --config configs/train/resnet50_cifar100.yml
 
 Configs load as `ClassifyTrainConfig` (`resnet` / `efficientnet`) with freeze policy, datasets, Albumentations recipes, and optimizer/scheduler/AMP/grad-clip knobs. Each run copies the train config (and transform recipe) into `output_dir` and writes checkpoints plus `metrics.json`.
 
+After a successful train, the CLI also logs an MLflow run (`stage=train`), uploads config/metrics/`best.pt`, and registers a model version named after `experiment.name`. It prints `mlflow_run_id` and `models:/<name>/<version>`. Training does **not** set the `champion` alias. Disable with:
+
+```yaml
+mlflow:
+  enabled: false
+```
+
 YOLO is available via `YoloModel` for inference on COCO sample images. Optional detection *training* is supported by `DetectTrainConfig` / `train_yolo` if you supply your own Ultralytics data YAML (`data.yolo_data_yaml`) with labels.
 
 Supported classification dataset names: `cifar100`, `tiny_imagenet`, `image_folder`. CIFAR-100 uses `split: test` as validation (no official val split). Tiny ImageNet val is loaded from `val_annotations.txt`.
@@ -207,7 +214,7 @@ Defaults live in [`configs/mlflow.yml`](configs/mlflow.yml):
 
 Override with `MLFLOW_TRACKING_URI`, `MLFLOW_ARTIFACT_ROOT`, `MLFLOW_EXPERIMENT_NAME`, or `MLFLOW_CONFIG_PATH`. Helpers live in `models/mlflow_tracking/` (`configure_mlflow`, `start_run`, `register_checkpoint`, `resolve_model_uri`, `set_alias`). Registry aliases used by later pipelines: `champion` (release pin), `challenger` (A/B candidate). Train/optimize must not set `champion`; only a passing validate (or A/B promote) will.
 
-`models/mlflow/` is gitignored. Wiring train/optimize CLIs to log runs is intentionally separate from this foundation package.
+`models/mlflow/` is gitignored. Train already logs/registers via `models.mlflow_tracking.stage_runs`; optimize/validate wiring comes in later PRs.
 
 ## Development notes
 

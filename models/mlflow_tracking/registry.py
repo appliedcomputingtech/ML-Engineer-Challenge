@@ -51,12 +51,24 @@ def _is_alias_not_found(exc: MlflowException) -> bool:
 def ensure_registered_model(
     name: str, *, settings: MlflowSettings | None = None
 ) -> None:
-    """Create a registered model ``name`` if it does not already exist."""
+    """Create a registered model ``name`` if it does not already exist.
+
+    Race-safe: concurrent callers may both miss the get and race on create.
+    Only treat ``RESOURCE_DOES_NOT_EXIST`` as a create signal; ignore
+    ``RESOURCE_ALREADY_EXISTS`` on create. Other store/DB failures propagate.
+    """
     client = _client(settings)
     try:
         client.get_registered_model(name)
-    except MlflowException:
+        return
+    except MlflowException as exc:
+        if exc.error_code != "RESOURCE_DOES_NOT_EXIST":
+            raise
+    try:
         client.create_registered_model(name)
+    except MlflowException as exc:
+        if exc.error_code != "RESOURCE_ALREADY_EXISTS":
+            raise
 
 
 def register_checkpoint(

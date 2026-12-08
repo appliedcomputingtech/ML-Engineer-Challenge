@@ -56,6 +56,26 @@ class LoggingConfig:
     save_best_only: bool = True
 
 
+@dataclass
+class MlflowJobConfig:
+    """Per-job MLflow tracking toggle.
+
+    Connection settings live in ``configs/mlflow.yml``.
+    """
+
+    enabled: bool = True
+
+
+def _parse_mlflow_job(raw: dict[str, Any]) -> MlflowJobConfig:
+    """Parse optional top-level ``mlflow:`` mapping from a train YAML."""
+    section = raw.get("mlflow") or {}
+    if section in (None, ""):
+        return MlflowJobConfig()
+    if not isinstance(section, dict):
+        raise ValueError("mlflow must be a mapping")
+    return MlflowJobConfig(enabled=bool(section.get("enabled", True)))
+
+
 # ---------------------------------------------------------------------------
 # Classification
 # ---------------------------------------------------------------------------
@@ -196,6 +216,7 @@ class ClassifyTrainConfig:
     data: ClassifyDataConfig = field(default_factory=ClassifyDataConfig)
     train: ClassifyTrainHyperParams = field(default_factory=ClassifyTrainHyperParams)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
+    mlflow: MlflowJobConfig = field(default_factory=MlflowJobConfig)
     source_path: Path | None = None
 
     @property
@@ -249,6 +270,7 @@ class DetectTrainConfig:
     )
     train: DetectTrainHyperParams = field(default_factory=DetectTrainHyperParams)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
+    mlflow: MlflowJobConfig = field(default_factory=MlflowJobConfig)
     source_path: Path | None = None
 
     @property
@@ -500,6 +522,7 @@ def _load_classify_config(
         data=data,
         train=train,
         logging=_parse_logging(log_raw),
+        mlflow=_parse_mlflow_job(raw),
         source_path=config_path.resolve(),
     )
 
@@ -544,6 +567,7 @@ def _load_detect_config(
         data=data,
         train=train,
         logging=_parse_logging(log_raw),
+        mlflow=_parse_mlflow_job(raw),
         source_path=config_path.resolve(),
     )
 

@@ -10,8 +10,10 @@ import argparse
 import json
 from pathlib import Path
 
+from models.mlflow_tracking.stage_runs import log_and_register_train
 from models.training.classifier_trainer import train_classifier
-from models.training.config import DetectTrainConfig, load_train_config
+from models.training.config import DetectTrainConfig, TrainConfig, load_train_config
+from models.training.tracking import build_train_run_spec
 from models.training.yolo_trainer import train_yolo
 
 
@@ -28,6 +30,28 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _maybe_log_train_to_mlflow(config: TrainConfig, summary: dict) -> dict:
+    """Register the train run in MLflow when enabled; enrich summary with URIs."""
+    tracking = log_and_register_train(
+        build_train_run_spec(config, summary),
+        enabled=config.mlflow.enabled,
+    )
+    if tracking is None:
+        return summary
+    enriched = {
+        **summary,
+        "mlflow_run_id": tracking.run_id,
+        "mlflow_model_uri": tracking.model_uri,
+        "mlflow_registered_name": tracking.registered_name,
+        "mlflow_model_version": tracking.version,
+    }
+    print(
+        "MLflow train run registered: "
+        f"run_id={tracking.run_id} model_uri={tracking.model_uri}"
+    )
+    return enriched
+
+
 def main(argv: list[str] | None = None) -> int:
     """Load config and dispatch to the classifier or YOLO trainer."""
     args = parse_args(argv)
@@ -41,6 +65,8 @@ def main(argv: list[str] | None = None) -> int:
         summary = train_yolo(config)
     else:
         summary = train_classifier(config)
+
+    summary = _maybe_log_train_to_mlflow(config, summary)
 
     print("Training complete.")
     print(json.dumps({k: v for k, v in summary.items() if k != "history"}, indent=2))

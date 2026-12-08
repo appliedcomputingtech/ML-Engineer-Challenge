@@ -9,6 +9,33 @@ import torch
 import torch.nn as nn
 
 from models.architectures.base import ClassifierModel, Device
+from models.mlflow_tracking.settings import (
+    ENV_ARTIFACT_ROOT,
+    ENV_EXPERIMENT_NAME,
+    ENV_TRACKING_URI,
+)
+
+
+@pytest.fixture
+def mlflow_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point MLflow at an isolated sqlite + artifact root under ``tmp_path``.
+
+    Use this for any test that calls ``configure_mlflow`` / stage runners so
+    developer ``models/mlflow/`` state is never touched. Also resets the
+    process-global tracking/registry URIs so tests do not leak stores.
+    """
+    tracking_db = tmp_path / "mlflow_tracking.db"
+    artifact_root = tmp_path / "mlflow_artifacts"
+    monkeypatch.setenv(ENV_TRACKING_URI, f"sqlite:///{tracking_db}")
+    monkeypatch.setenv(ENV_ARTIFACT_ROOT, str(artifact_root))
+    monkeypatch.setenv(ENV_EXPERIMENT_NAME, "test-mlflow")
+    monkeypatch.delenv("MLFLOW_REGISTRY_URI", raising=False)
+    monkeypatch.delenv("MLFLOW_CONFIG_PATH", raising=False)
+    # Apply URIs immediately — ``MlflowClient()`` uses process globals.
+    from models.mlflow_tracking.client import configure_mlflow
+
+    configure_mlflow()
+    return tmp_path
 
 
 class TinyBackbone(nn.Module):

@@ -10,6 +10,7 @@ import yaml
 from mlflow.exceptions import MlflowException
 from mlflow.protos import databricks_pb2 as pb
 
+from models.mlflow_tracking import registry as registry_mod
 from models.mlflow_tracking.client import (
     configure_mlflow,
     log_artifact,
@@ -25,9 +26,9 @@ from models.mlflow_tracking.lineage import (
     validate_alias,
     validate_stage,
 )
-from models.mlflow_tracking import registry as registry_mod
 from models.mlflow_tracking.registry import (
     download_model_artifacts,
+    ensure_registered_model,
     find_checkpoint_file,
     get_model_version,
     latest_model_version,
@@ -42,19 +43,6 @@ from models.mlflow_tracking.settings import (
     ENV_TRACKING_URI,
     load_mlflow_settings,
 )
-
-
-@pytest.fixture
-def mlflow_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point MLflow at an isolated sqlite + artifact root under tmp_path."""
-    tracking_db = tmp_path / "tracking.db"
-    artifact_root = tmp_path / "artifacts"
-    monkeypatch.setenv(ENV_TRACKING_URI, f"sqlite:///{tracking_db}")
-    monkeypatch.setenv(ENV_ARTIFACT_ROOT, str(artifact_root))
-    monkeypatch.setenv(ENV_EXPERIMENT_NAME, "test-mlflow")
-    monkeypatch.delenv("MLFLOW_REGISTRY_URI", raising=False)
-    monkeypatch.delenv("MLFLOW_CONFIG_PATH", raising=False)
-    return tmp_path
 
 
 def test_validate_stage_and_alias():
@@ -270,6 +258,42 @@ def test_configure_mlflow_ignores_create_race(
     assert out.experiment_name == settings.experiment_name
     fake_client.create_experiment.assert_called_once()
     set_experiment.assert_called_once_with(settings.experiment_name)
+
+
+def test_ensure_registered_model_ignores_create_race(
+    mlflow_env: Path, monkeypatch: pytest.MonkeyPatch
+):
+    settings = load_mlflow_settings()
+    fake_client = MagicMock()
+    fake_client.get_registered_model.side_effect = MlflowException(
+        "Registered Model not found",
+        error_code=pb.RESOURCE_DOES_NOT_EXIST,
+    )
+    fake_client.create_registered_model.side_effect = MlflowException(
+        "Registered Model already exists",
+        error_code=pb.RESOURCE_ALREADY_EXISTS,
+    )
+    monkeypatch.setattr(registry_mod, "get_client", lambda _settings: fake_client)
+
+    ensure_registered_model("race_model", settings=settings)
+    fake_client.get_registered_model.assert_called_once_with("race_model")
+    fake_client.create_registered_model.assert_called_once_with("race_model")
+
+
+def test_ensure_registered_model_rethrows_unexpected_get_errors(
+    mlflow_env: Path, monkeypatch: pytest.MonkeyPatch
+):
+    settings = load_mlflow_settings()
+    fake_client = MagicMock()
+    fake_client.get_registered_model.side_effect = MlflowException(
+        "store unavailable",
+        error_code=pb.INTERNAL_ERROR,
+    )
+    monkeypatch.setattr(registry_mod, "get_client", lambda _settings: fake_client)
+
+    with pytest.raises(MlflowException, match="store unavailable"):
+        ensure_registered_model("broken", settings=settings)
+    fake_client.create_registered_model.assert_not_called()
 
 
 def test_find_checkpoint_file_prefers_best(tmp_path: Path):

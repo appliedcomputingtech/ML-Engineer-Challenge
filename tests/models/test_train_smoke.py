@@ -108,6 +108,8 @@ def _write_train_config(
             },
         },
         "logging": {"log_every_n_steps": 1},
+        # Smoke tests that do not opt into MLflow keep tracking off.
+        "mlflow": {"enabled": False},
     }
     path.write_text(yaml.dump(payload))
     return path
@@ -186,6 +188,7 @@ def test_train_cli_dispatches_yolo(tmp_path: Path):
                 "model": {"architecture": "yolo", "variant": "yolov8n"},
                 "data": {"yolo_data_yaml": str(data_yaml)},
                 "train": {"epochs": 1, "amp": False},
+                "mlflow": {"enabled": False},
             }
         )
     )

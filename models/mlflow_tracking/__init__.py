@@ -37,9 +37,11 @@ __all__ = [
     "STAGE_REGRESSION",
     "STAGE_TRAIN",
     "STAGE_VALIDATE",
+    "TrainTrackingResult",
     "configure_mlflow",
     "lineage_tags",
     "load_mlflow_settings",
+    "log_and_register_train",
     "register_checkpoint",
     "resolve_checkpoint_uri",
     "resolve_model_uri",
@@ -60,6 +62,10 @@ def __getattr__(name: str):
         from models.mlflow_tracking.client import start_run
 
         return start_run
+    if name in {"log_and_register_train", "TrainTrackingResult"}:
+        from models.mlflow_tracking import stage_runs as stage
+
+        return getattr(stage, name)
     if name in {
         "register_checkpoint",
         "resolve_checkpoint_uri",
