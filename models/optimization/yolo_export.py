@@ -59,9 +59,7 @@ def resolve_export_path(
     for matching suffixes. Use ``name_includes`` / ``name_excludes`` so FP32
     ONNX does not pick up ``*int8*.onnx`` left in the working directory.
     """
-    dirs = (
-        [fallback_dirs] if isinstance(fallback_dirs, Path) else list(fallback_dirs)
-    )
+    dirs = [fallback_dirs] if isinstance(fallback_dirs, Path) else list(fallback_dirs)
     candidates: list[Path] = []
     if isinstance(result, (str, Path)):
         candidates.append(Path(result))
@@ -119,9 +117,7 @@ def export_yolo(config: DetectOptimizeConfig) -> ExportResult:
     # in CWD. Search both locations, and exclude int8 names for FP32 picks.
     search_dirs: list[Path] = [export_dir, Path.cwd()]
     if config.model.weights_path:
-        search_dirs.insert(
-            0, Path(config.model.weights_path).resolve().parent
-        )
+        search_dirs.insert(0, Path(config.model.weights_path).resolve().parent)
     # Deduplicate while preserving order.
     seen: set[Path] = set()
     fallback_dirs: list[Path] = []

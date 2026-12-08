@@ -263,6 +263,7 @@ runs/
 checkpoints/
 models/artifacts/
 models/checkpoints/
+models/mlflow/
 
 # Docker image dumps
 *.tar

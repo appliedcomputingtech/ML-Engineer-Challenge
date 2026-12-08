@@ -1,0 +1,72 @@
+"""MLflow tracking, registry, and lineage helpers.
+
+Heavy ``mlflow`` imports stay inside submodules so
+``import models.mlflow_tracking.lineage`` remains light.
+"""
+
+from __future__ import annotations
+
+from models.mlflow_tracking.lineage import (
+    ALIAS_CHALLENGER,
+    ALIAS_CHAMPION,
+    ALLOWED_ALIASES,
+    ALLOWED_STAGES,
+    CHECKPOINT_ARTIFACT_PATH,
+    STAGE_AB_TEST,
+    STAGE_DRIFT,
+    STAGE_OPTIMIZE,
+    STAGE_REGRESSION,
+    STAGE_TRAIN,
+    STAGE_VALIDATE,
+    lineage_tags,
+    validate_alias,
+    validate_stage,
+)
+from models.mlflow_tracking.settings import MlflowSettings, load_mlflow_settings
+
+__all__ = [
+    "ALIAS_CHALLENGER",
+    "ALIAS_CHAMPION",
+    "ALLOWED_ALIASES",
+    "ALLOWED_STAGES",
+    "CHECKPOINT_ARTIFACT_PATH",
+    "MlflowSettings",
+    "STAGE_AB_TEST",
+    "STAGE_DRIFT",
+    "STAGE_OPTIMIZE",
+    "STAGE_REGRESSION",
+    "STAGE_TRAIN",
+    "STAGE_VALIDATE",
+    "configure_mlflow",
+    "lineage_tags",
+    "load_mlflow_settings",
+    "register_checkpoint",
+    "resolve_checkpoint_uri",
+    "resolve_model_uri",
+    "set_alias",
+    "start_run",
+    "validate_alias",
+    "validate_stage",
+]
+
+
+def __getattr__(name: str):
+    """Lazily expose client/registry entrypoints that import ``mlflow``."""
+    if name == "configure_mlflow":
+        from models.mlflow_tracking.client import configure_mlflow
+
+        return configure_mlflow
+    if name == "start_run":
+        from models.mlflow_tracking.client import start_run
+
+        return start_run
+    if name in {
+        "register_checkpoint",
+        "resolve_checkpoint_uri",
+        "resolve_model_uri",
+        "set_alias",
+    }:
+        from models.mlflow_tracking import registry as reg
+
+        return getattr(reg, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

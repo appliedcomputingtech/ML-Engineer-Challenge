@@ -42,12 +42,14 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 │   ├── data/            # Datasets + transforms
 │   ├── training/        # Trainers + train configs
 │   ├── optimization/    # Export, quantize, benchmark, report helpers
+│   ├── mlflow_tracking/ # MLflow settings, client, registry, lineage helpers
 │   ├── train.py         # Training CLI
 │   ├── optimize.py      # Optimize / export CLI
 │   └── benchmarks_report.py  # Aggregate export metrics
 ├── configs/train/       # Classification / detection train YAMLs
 ├── configs/optimize/    # Export / quantization YAMLs
 ├── configs/transforms/  # Albumentations train/val recipes
+├── configs/mlflow.yml   # Local MLflow tracking + artifact store defaults
 ├── benchmarks/          # Aggregated comparison reports (make benchmarks)
 ├── tests/               # Test suite
 ├── monitoring/          # Prometheus / Grafana configs
@@ -55,6 +57,7 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 ├── docs/                # Extra documentation
 ├── datasets/            # Downloaded data (gitignored)
 ├── models/artifacts/    # Train/export outputs (gitignored)
+├── models/mlflow/       # Local MLflow DB + artifacts (gitignored)
 ├── Makefile             # Common developer commands
 ├── pyproject.toml       # Project metadata and dependencies
 ├── uv.lock              # Locked dependency versions
@@ -191,6 +194,20 @@ This scans `models/artifacts/**/export/export_metrics.json` (plus sibling `manif
 - `benchmarks/summary.json` — machine-readable rows
 - `benchmarks/comparison.md` — Markdown table + fastest/smallest highlights
 - `benchmarks/comparison.csv` — spreadsheet-friendly export
+
+## MLflow tracking (foundation)
+
+Experiment lineage uses [MLflow](https://mlflow.org/) Tracking + Model Registry. YAML under `configs/train/` and `configs/optimize/` remains the authoring interface for job knobs; MLflow owns run metadata, artifact URIs, and registered model versions/aliases.
+
+Defaults live in [`configs/mlflow.yml`](configs/mlflow.yml):
+
+- Tracking DB: `sqlite:///models/mlflow/tracking.db`
+- Artifact root: `models/mlflow/artifacts`
+- Experiment name: `appliedcomputing-ml`
+
+Override with `MLFLOW_TRACKING_URI`, `MLFLOW_ARTIFACT_ROOT`, `MLFLOW_EXPERIMENT_NAME`, or `MLFLOW_CONFIG_PATH`. Helpers live in `models/mlflow_tracking/` (`configure_mlflow`, `start_run`, `register_checkpoint`, `resolve_model_uri`, `set_alias`). Registry aliases used by later pipelines: `champion` (release pin), `challenger` (A/B candidate). Train/optimize must not set `champion`; only a passing validate (or A/B promote) will.
+
+`models/mlflow/` is gitignored. Wiring train/optimize CLIs to log runs is intentionally separate from this foundation package.
 
 ## Development notes
 

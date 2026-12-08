@@ -168,9 +168,7 @@ def _parse_tensorrt(trt_raw: dict[str, Any]) -> TensorRTConfig:
     return TensorRTConfig(workspace_gb=float(trt_raw.get("workspace_gb", 4.0)))
 
 
-def _parse_weights(
-    model_raw: dict[str, Any], *, output_dir: str
-) -> str | None:
+def _parse_weights(model_raw: dict[str, Any], *, output_dir: str) -> str | None:
     """Return a resolved checkpoint path, or ``None`` for pretrained defaults.
 
     Resolution order:

@@ -1,0 +1,7 @@
+# Local MLflow tracking + artifact store defaults.
+# Override with env: MLFLOW_TRACKING_URI, MLFLOW_ARTIFACT_ROOT, MLFLOW_EXPERIMENT_NAME.
+
+tracking_uri: sqlite:///models/mlflow/tracking.db
+artifact_root: models/mlflow/artifacts
+experiment_name: appliedcomputing-ml
+registry_uri: null  # null → same as tracking_uri
