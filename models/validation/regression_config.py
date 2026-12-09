@@ -11,7 +11,7 @@ import yaml
 from models.architectures.efficientnet import _EFFICIENTNET_BUILDERS
 from models.architectures.resnet import _RESNET_BUILDERS
 from models.architectures.yolo import _YOLO_VARIANTS
-from models.data.datasets import resolve_dataset_root
+from models.data.resolve import materialize_dataset_spec
 from models.data.transforms import resolve_recipe_path
 from models.training.config import _reject_disabled_mlflow
 from models.validation.ab_config import ABModelSide, _parse_side, _side_with_shared_name
@@ -91,7 +91,10 @@ def _parse_eval(raw: Any, *, detection: bool) -> ValidateEvalConfig:
         if not yolo_yaml:
             raise ValueError("Detection regression requires eval.yolo_data_yaml")
         default_ds = {"name": "image_folder", "root": ".", "split": "val"}
-        dataset = _parse_dataset_spec(data.get("dataset") or default_ds, "eval")
+        dataset = materialize_dataset_spec(
+            _parse_dataset_spec(data.get("dataset") or default_ds, "eval"),
+            require_exists=False,
+        )
         max_batches = data.get("max_batches")
         return ValidateEvalConfig(
             dataset=dataset,
@@ -102,8 +105,7 @@ def _parse_eval(raw: Any, *, detection: bool) -> ValidateEvalConfig:
             max_batches=int(max_batches) if max_batches is not None else None,
             yolo_data_yaml=str(yolo_yaml),
         )
-    dataset = _parse_dataset_spec(data.get("dataset"), "eval")
-    resolve_dataset_root(dataset.name, dataset.root)
+    dataset = materialize_dataset_spec(_parse_dataset_spec(data.get("dataset"), "eval"))
     recipe = str(data.get("transforms_recipe") or "imagenet_classify")
     resolve_recipe_path(recipe)
     return ValidateEvalConfig(

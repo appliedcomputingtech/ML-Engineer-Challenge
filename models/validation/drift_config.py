@@ -10,7 +10,7 @@ import yaml
 
 from models.architectures.efficientnet import _EFFICIENTNET_BUILDERS
 from models.architectures.resnet import _RESNET_BUILDERS
-from models.data.datasets import resolve_dataset_root
+from models.data.resolve import materialize_dataset_spec
 from models.data.transforms import resolve_recipe_path
 from models.training.config import _reject_disabled_mlflow
 from models.validation.config import ValidateEvalConfig, _parse_dataset_spec
@@ -177,8 +177,7 @@ def _parse_model(raw: Any, *, label: str, default_alias: bool) -> DriftModelConf
 
 def _parse_eval(raw: Any, label: str) -> ValidateEvalConfig:
     data = _require_mapping(raw, label)
-    dataset = _parse_dataset_spec(data.get("dataset"), "eval")
-    resolve_dataset_root(dataset.name, dataset.root)
+    dataset = materialize_dataset_spec(_parse_dataset_spec(data.get("dataset"), "eval"))
     recipe = str(data.get("transforms_recipe") or "imagenet_classify")
     resolve_recipe_path(recipe)
     max_batches = data.get("max_batches")

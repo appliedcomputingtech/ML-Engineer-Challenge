@@ -158,6 +158,7 @@ def build_train_run_spec(config: TrainConfig, summary: dict[str, Any]) -> TrainR
         dataset_name=val.name if val else None,
         dataset_root=val.root if val else None,
         dataset_split=val.split if val else None,
+        dataset_id=val.dataset_id if val else None,
         config_path=config.source_path,
         artifacts=_artifact_pairs(output_dir),
     )

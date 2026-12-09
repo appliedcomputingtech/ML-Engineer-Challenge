@@ -8,7 +8,14 @@ from models.db.session import (
     reset_engine,
 )
 from models.db.settings import DatabaseSettings, load_database_settings
-from models.db.tables import Dataset, DatasetCreate, DatasetRead
+from models.db.tables import (
+    Dataset,
+    DatasetCreate,
+    DatasetRead,
+    ModelRecord,
+    ModelRecordCreate,
+    ModelRecordRead,
+)
 from models.db.uris import normalize_uri
 
 __all__ = [
@@ -16,6 +23,9 @@ __all__ = [
     "Dataset",
     "DatasetCreate",
     "DatasetRead",
+    "ModelRecord",
+    "ModelRecordCreate",
+    "ModelRecordRead",
     "create_db_engine",
     "get_engine",
     "get_session",

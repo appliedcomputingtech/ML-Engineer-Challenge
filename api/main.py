@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from api.routes import datasets as datasets_routes
+from api.routes import models as models_routes
 from models.db.session import init_db, reset_engine
 from models.db.settings import load_database_settings
 
@@ -27,6 +28,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.include_router(datasets_routes.router)
+app.include_router(models_routes.router)
 
 
 @app.get("/health")

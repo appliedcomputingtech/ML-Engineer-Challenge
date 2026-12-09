@@ -59,6 +59,7 @@ class TrainRunSpec:
     dataset_name: str | None = None
     dataset_root: str | None = None
     dataset_split: str | None = None
+    dataset_id: str | None = None
     config_path: str | Path | None = None
     # Extra files to log: (local_path, artifact_subdirectory or None)
     artifacts: Sequence[tuple[str | Path, str | None]] = ()
@@ -116,6 +117,7 @@ def log_and_register_train(
         dataset_name=spec.dataset_name,
         dataset_root=spec.dataset_root,
         dataset_split=spec.dataset_split,
+        dataset_id=spec.dataset_id,
     )
 
     ckpt_temp: Path | None = None

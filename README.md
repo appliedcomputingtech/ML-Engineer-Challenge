@@ -87,6 +87,7 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 | `make db-init` | Create catalog tables (`python -m models.db`) |
 | `make dataset-seed` | Register CIFAR-100 + Tiny-ImageNet catalog defaults |
 | `make dataset-list` | List registered datasets |
+| `make model-list` | List registered model records |
 | `make api-dev` | Run catalog API (`uvicorn` on port 8000) |
 | `make tests` | Run the pytest suite with coverage for `models`, `monitoring`, and `api` |
 | `make train CONFIG=...` | Train from a YAML config (see Training) |
@@ -290,6 +291,30 @@ curl -s 'http://127.0.0.1:8000/datasets/by-slug/cifar100?version=1' | jq .
 ```
 
 `root_uri` values are stored as **absolute** paths. Unit tests use SQLite so CI does not require Docker. Helpers live in `models/db/` (`Dataset` table, repositories, `seed_default_datasets`, `normalize_uri`).
+
+Train / validate / optimize / drift / ab / regression configs can reference the catalog:
+
+```yaml
+eval:
+  dataset:
+    slug: tiny_imagenet
+    version: "1"
+    split: val
+# or: dataset_id: "<uuid>"
+# path fallback still works: name: tiny_imagenet + root: datasets/...
+```
+
+Sample configs [`configs/train/efficientnet_b0_tiny_imagenet.yml`](configs/train/efficientnet_b0_tiny_imagenet.yml) and [`configs/validate/efficientnet_b0_tiny_imagenet.yml`](configs/validate/efficientnet_b0_tiny_imagenet.yml) use `slug` (requires `make dataset-seed`). YOLO detection still uses `yolo_data_yaml` (not a catalog `format=yolo` row yet).
+
+### Model records (Postgres SoT)
+
+After `make train`, a `model_records` row is inserted with an absolute `artifact_uri` (weights pointer). Validate / A/B promote set the `production_ready` alias **in Postgres first**; MLflow aliases are best-effort mirrors for the UI.
+
+```bash
+make model-list
+uv run python -m models.model_cli promote --id <uuid> --alias production_ready
+curl -s http://127.0.0.1:8000/models | jq .
+```
 
 ## MLflow tracking (foundation)
 

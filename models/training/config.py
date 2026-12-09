@@ -16,7 +16,8 @@ import yaml
 from models.architectures.efficientnet import _EFFICIENTNET_BUILDERS
 from models.architectures.resnet import _RESNET_BUILDERS
 from models.architectures.yolo import _YOLO_VARIANTS
-from models.data.datasets import resolve_dataset_root
+from models.data.resolve import materialize_dataset_spec, parse_dataset_mapping
+from models.data.specs import DatasetSpec
 from models.data.transforms import load_transform_recipe, resolve_recipe_path
 
 _CLASSIFY_ARCHITECTURES = frozenset({"resnet", "efficientnet"})
@@ -93,15 +94,6 @@ class ClassifyModelConfig:
     pretrained: bool = True
     weights_path: str | None = None
     freeze: FreezeConfig = field(default_factory=FreezeConfig)
-
-
-@dataclass
-class DatasetSpec:
-    """One train or val dataset specification."""
-
-    name: str
-    root: str | None = None
-    split: str = "train"
 
 
 @dataclass
@@ -290,15 +282,10 @@ def _require_mapping(raw: Any, key: str) -> dict[str, Any]:
 def _parse_dataset_spec(raw: Any, default_split: str) -> DatasetSpec | None:
     if raw is None:
         return None
-    if not isinstance(raw, dict):
-        raise ValueError("train_dataset/val_dataset must be a mapping")
-    if "name" not in raw:
-        raise ValueError("Dataset spec requires 'name'")
-    return DatasetSpec(
-        name=str(raw["name"]),
-        root=raw.get("root"),
-        split=str(raw.get("split", default_split)),
-    )
+    try:
+        return parse_dataset_mapping(raw, default_split)
+    except ValueError as exc:
+        raise ValueError(f"train_dataset/val_dataset: {exc}") from exc
 
 
 def _parse_mixed_precision_config(train_raw: dict[str, Any]) -> MixedPrecisionConfig:
@@ -608,13 +595,17 @@ def _validate_detect_variant(variant: str) -> None:
     )
 
 
-def _validate_dataset_spec(spec: DatasetSpec, *, role: str) -> None:
-    """Validate one train/val dataset spec and that its root exists."""
-    name = spec.name.lower()
-    split = spec.split.lower()
+def _validate_dataset_spec(spec: DatasetSpec, *, role: str) -> DatasetSpec:
+    """Materialize and validate one train/val dataset spec."""
+    try:
+        materialized = materialize_dataset_spec(spec, require_exists=True)
+    except (ValueError, FileNotFoundError, RuntimeError) as exc:
+        raise type(exc)(f"{role} dataset: {exc}") from exc
+    name = (materialized.name or "").lower()
+    split = materialized.split.lower()
     if name not in _SUPPORTED_DATASET_NAMES:
         raise ValueError(
-            f"Unsupported {role} dataset '{spec.name}'. "
+            f"Unsupported {role} dataset '{materialized.name}'. "
             f"Use one of {sorted(_SUPPORTED_DATASET_NAMES)}."
         )
     if name == "cifar100" and split not in _CIFAR_SPLITS:
@@ -627,7 +618,7 @@ def _validate_dataset_spec(spec: DatasetSpec, *, role: str) -> None:
             f"tiny_imagenet {role} split must be one of {sorted(_TINY_SPLITS)}, "
             f"got '{split}'"
         )
-    resolve_dataset_root(name, spec.root)
+    return materialized
 
 
 def _validate_monitor(value: str, *, field: str) -> None:
@@ -743,8 +734,12 @@ def _validate_classify_config(config: ClassifyTrainConfig) -> None:
         raise ValueError(
             "Classification configs require data.train_dataset and data.val_dataset"
         )
-    _validate_dataset_spec(config.data.train_dataset, role="train")
-    _validate_dataset_spec(config.data.val_dataset, role="val")
+    config.data.train_dataset = _validate_dataset_spec(
+        config.data.train_dataset, role="train"
+    )
+    config.data.val_dataset = _validate_dataset_spec(
+        config.data.val_dataset, role="val"
+    )
 
     resolve_recipe_path(config.data.transforms.recipe)
     load_transform_recipe(

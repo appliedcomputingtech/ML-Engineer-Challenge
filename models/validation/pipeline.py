@@ -366,6 +366,17 @@ def run_validate(
         and resolved.registered_name
         and resolved.version
     ):
+        # Postgres owns promotion; MLflow alias is a best-effort mirror.
+        from models.db.catalog_models import promote_production_ready
+
+        catalog_id = promote_production_ready(
+            name=resolved.registered_name,
+            artifact_uri=weights_path,
+            mlflow_model_uri=resolved.model_uri,
+            registry_version=resolved.version,
+        )
+        if catalog_id:
+            summary["model_id"] = catalog_id
         summary["production_ready_uri"] = set_alias(
             resolved.registered_name,
             ALIAS_PRODUCTION_READY,

@@ -17,13 +17,14 @@ model:
     unfreeze_modules: []
 
 data:
+  # Catalog refs (make dataset-seed). Path fallback: name + root still works.
   train_dataset:
-    name: tiny_imagenet
-    root: datasets/tiny-imagenet-200/tiny-imagenet-200
+    slug: tiny_imagenet
+    version: "1"
     split: train
   val_dataset:
-    name: tiny_imagenet
-    root: datasets/tiny-imagenet-200/tiny-imagenet-200
+    slug: tiny_imagenet
+    version: "1"
     split: val
   image_size: 224
   num_workers: 4
@@ -31,7 +32,7 @@ data:
     recipe: imagenet_classify  # configs/transforms/imagenet_classify.yml
 
 train:
-  epochs: 30
+  epochs: 1
   batch_size: 64
   optimizer:
     name: adamw
@@ -39,7 +40,7 @@ train:
     weight_decay: 0.01
   scheduler:
     name: cosine
-    warmup_epochs: 3
+    warmup_epochs: 0
     eta_min: 0.000001
   mixed_precision:
     enabled: true

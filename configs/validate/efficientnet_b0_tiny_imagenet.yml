@@ -21,8 +21,9 @@ artifacts: [pytorch, onnx, onnx_int8]
 
 eval:
   dataset:
-    name: tiny_imagenet
-    root: datasets/tiny-imagenet-200/tiny-imagenet-200
+    # Catalog ref (make dataset-seed). Or use name + root path fallback.
+    slug: tiny_imagenet
+    version: "1"
     split: val
   transforms_recipe: imagenet_classify
   image_size: 224

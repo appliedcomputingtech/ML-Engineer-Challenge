@@ -284,6 +284,18 @@ def run_ab_test(
     if config.promote and decision.challenger_wins:
         if not (candidate.registered_name and candidate.version):
             raise RuntimeError("Cannot promote: candidate missing registry identity")
+        # Postgres owns promotion; MLflow aliases are best-effort mirrors.
+        from models.db.catalog_models import promote_production_ready
+
+        catalog_id = promote_production_ready(
+            name=candidate.registered_name,
+            artifact_uri=candidate.weights_path,
+            mlflow_model_uri=candidate.model_uri,
+            registry_version=candidate.version,
+            clear_challenger=True,
+        )
+        if catalog_id:
+            summary["model_id"] = catalog_id
         production_uri = set_alias(
             candidate.registered_name,
             ALIAS_PRODUCTION_READY,

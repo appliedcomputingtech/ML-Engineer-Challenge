@@ -9,11 +9,22 @@ import torch
 import torch.nn as nn
 
 from models.architectures.base import ClassifierModel, Device
+from models.db.settings import ENV_DATABASE_ENABLED, ENV_LOAD_DOTENV
 from models.mlflow_tracking.settings import (
     ENV_ARTIFACT_ROOT,
     ENV_EXPERIMENT_NAME,
     ENV_TRACKING_URI,
 )
+
+
+@pytest.fixture(autouse=True)
+def _disable_catalog_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep unit tests off the developer Postgres/.env catalog by default.
+
+    Catalog-focused tests re-enable the DB and point ``DATABASE_URL`` at SQLite.
+    """
+    monkeypatch.setenv(ENV_LOAD_DOTENV, "false")
+    monkeypatch.setenv(ENV_DATABASE_ENABLED, "false")
 
 
 @pytest.fixture

@@ -15,14 +15,15 @@ import yaml
 from models.architectures.efficientnet import _EFFICIENTNET_BUILDERS
 from models.architectures.resnet import _RESNET_BUILDERS
 from models.architectures.yolo import _YOLO_VARIANTS
-from models.data.datasets import resolve_dataset_root
+from models.data.resolve import materialize_dataset_spec, parse_dataset_mapping
+from models.data.specs import DatasetSpec
 from models.data.transforms import resolve_recipe_path
 from models.optimization.formats import (
     DEFAULT_FORMATS,
     INT8_FORMATS,
     SUPPORTED_FORMATS,
 )
-from models.training.config import DatasetSpec, _reject_disabled_mlflow
+from models.training.config import _reject_disabled_mlflow
 
 _CLASSIFY_ARCHITECTURES = frozenset({"resnet", "efficientnet"})
 _DETECT_ARCHITECTURES = frozenset({"yolo"})
@@ -237,21 +238,14 @@ def _parse_classify_calibration(
             raise ValueError(
                 "calibration.dataset is required for classifier int8 exports"
             )
-        name = str(ds_raw.get("name", ""))
-        if name not in _SUPPORTED_DATASET_NAMES:
-            raise ValueError(
-                f"Unsupported calibration dataset '{name}'. "
-                f"Choose from {sorted(_SUPPORTED_DATASET_NAMES)}"
-            )
-        root = ds_raw.get("root")
-        root_str = str(root) if root is not None else None
-        if root_str is not None:
-            resolve_dataset_root(name, root_str)
-        dataset_spec = DatasetSpec(
-            name=name,
-            root=root_str,
-            split=str(ds_raw.get("split", "val")),
-        )
+        parsed = parse_dataset_mapping(ds_raw, "val")
+        if parsed.name and parsed.name not in _SUPPORTED_DATASET_NAMES:
+            if not (parsed.dataset_id or parsed.slug):
+                raise ValueError(
+                    f"Unsupported calibration dataset '{parsed.name}'. "
+                    f"Choose from {sorted(_SUPPORTED_DATASET_NAMES)}"
+                )
+        dataset_spec = materialize_dataset_spec(parsed, require_exists=True)
         resolve_recipe_path(transforms_recipe)
 
     return ClassifyCalibrationConfig(

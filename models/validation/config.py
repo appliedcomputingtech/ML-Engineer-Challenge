@@ -11,9 +11,10 @@ import yaml
 from models.architectures.efficientnet import _EFFICIENTNET_BUILDERS
 from models.architectures.resnet import _RESNET_BUILDERS
 from models.architectures.yolo import _YOLO_VARIANTS
-from models.data.datasets import resolve_dataset_root
+from models.data.resolve import materialize_dataset_spec, parse_dataset_mapping
+from models.data.specs import DatasetSpec
 from models.data.transforms import resolve_recipe_path
-from models.training.config import DatasetSpec, _reject_disabled_mlflow
+from models.training.config import _reject_disabled_mlflow
 from models.validation.gates import GateThresholds
 
 _CLASSIFY_ARCHITECTURES = frozenset({"resnet", "efficientnet"})
@@ -128,19 +129,19 @@ def _int_with_default(raw: Any, default: int) -> int:
 
 def _parse_dataset_spec(raw: Any, role: str) -> DatasetSpec:
     data = _require_mapping(raw, f"eval.dataset ({role})")
-    name = str(data.get("name") or "").strip()
-    if name not in _SUPPORTED_DATASET_NAMES:
-        raise ValueError(
-            f"Unsupported eval.dataset.name {name!r}; "
-            f"expected one of {sorted(_SUPPORTED_DATASET_NAMES)}"
-        )
-    root = data.get("root")
-    split = str(data.get("split") or ("val" if role == "eval" else "train"))
-    return DatasetSpec(
-        name=name,
-        root=str(root) if root is not None else None,
-        split=split,
-    )
+    default_split = "val" if role == "eval" else "train"
+    try:
+        spec = parse_dataset_mapping(data, default_split)
+    except ValueError as exc:
+        raise ValueError(f"eval.dataset: {exc}") from exc
+    if spec.name and spec.name not in _SUPPORTED_DATASET_NAMES:
+        # Catalog-only specs omit name until materialize.
+        if not (spec.dataset_id or spec.slug):
+            raise ValueError(
+                f"Unsupported eval.dataset.name {spec.name!r}; "
+                f"expected one of {sorted(_SUPPORTED_DATASET_NAMES)}"
+            )
+    return spec
 
 
 def _parse_gates(raw: Any) -> GateThresholds:
@@ -210,8 +211,9 @@ def _parse_eval(raw: Any, *, detection: bool) -> ValidateEvalConfig:
             raise ValueError("Detection validate configs require eval.yolo_data_yaml")
         # Dataset block optional for YOLO (Ultralytics uses the data YAML).
         if data.get("dataset") is not None:
-            dataset = _parse_dataset_spec(data["dataset"], "eval")
-            resolve_dataset_root(dataset.name, dataset.root)
+            dataset = materialize_dataset_spec(
+                _parse_dataset_spec(data["dataset"], "eval")
+            )
         else:
             dataset = DatasetSpec(name="image_folder", root=None, split="val")
         return ValidateEvalConfig(
@@ -224,8 +226,7 @@ def _parse_eval(raw: Any, *, detection: bool) -> ValidateEvalConfig:
             yolo_data_yaml=str(yolo_yaml),
         )
 
-    dataset = _parse_dataset_spec(data.get("dataset"), "eval")
-    resolve_dataset_root(dataset.name, dataset.root)
+    dataset = materialize_dataset_spec(_parse_dataset_spec(data.get("dataset"), "eval"))
     recipe = str(data.get("transforms_recipe") or "imagenet_classify")
     resolve_recipe_path(recipe)
     return ValidateEvalConfig(

@@ -13,6 +13,7 @@ TAG_DATASET_NAME = "dataset_name"
 TAG_DATASET_ROOT = "dataset_root"
 TAG_DATASET_SPLIT = "dataset_split"
 TAG_DATASET_HASH = "dataset_hash"
+TAG_DATASET_ID = "dataset_id"
 TAG_BASELINE_MODEL_URI = "baseline_model_uri"
 TAG_CANDIDATE_MODEL_URI = "candidate_model_uri"
 TAG_EMBEDDING_MODEL_URI = "embedding_model_uri"
@@ -74,6 +75,7 @@ def lineage_tags(
     dataset_root: str | None = None,
     dataset_split: str | None = None,
     dataset_hash: str | None = None,
+    dataset_id: str | None = None,
     baseline_model_uri: str | None = None,
     candidate_model_uri: str | None = None,
     embedding_model_uri: str | None = None,
@@ -92,6 +94,7 @@ def lineage_tags(
         TAG_DATASET_ROOT: dataset_root,
         TAG_DATASET_SPLIT: dataset_split,
         TAG_DATASET_HASH: dataset_hash,
+        TAG_DATASET_ID: dataset_id,
         TAG_BASELINE_MODEL_URI: baseline_model_uri,
         TAG_CANDIDATE_MODEL_URI: candidate_model_uri,
         TAG_EMBEDDING_MODEL_URI: embedding_model_uri,
