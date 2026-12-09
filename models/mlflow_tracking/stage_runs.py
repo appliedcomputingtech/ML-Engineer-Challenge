@@ -26,6 +26,7 @@ from models.mlflow_tracking.lineage import (
     STAGE_AB_TEST,
     STAGE_DRIFT,
     STAGE_OPTIMIZE,
+    STAGE_REGRESSION,
     STAGE_TRAIN,
     STAGE_VALIDATE,
     lineage_tags,
@@ -527,4 +528,86 @@ def log_drift_run(
     return DriftTrackingResult(
         run_id=run_id,
         drift_detected=bool(spec.drift_detected),
+    )
+
+
+@dataclass(frozen=True)
+class RegressionTrackingResult:
+    """Identifiers produced by a successful regression logging pass."""
+
+    run_id: str
+    regression_passed: bool
+
+
+@dataclass(frozen=True)
+class RegressionRunSpec:
+    """Inputs for ``log_regression_run``."""
+
+    experiment_name: str
+    model_type: str
+    architecture: str
+    variant: str
+    params: Mapping[str, Any]
+    metrics: Mapping[str, float | int]
+    artifacts: Sequence[tuple[str | Path, str | None]] = ()
+    config_path: str | Path | None = None
+    baseline_model_uri: str | None = None
+    candidate_model_uri: str | None = None
+    dataset_name: str | None = None
+    dataset_root: str | None = None
+    dataset_split: str | None = None
+    regression_passed: bool = False
+
+
+def log_regression_run(
+    spec: RegressionRunSpec,
+    *,
+    settings: MlflowSettings | None = None,
+) -> RegressionTrackingResult:
+    """Log a performance-regression run.
+
+    Does **not** set or move ``production_ready`` / ``challenger``.
+    """
+    if spec.model_type not in {
+        MODEL_TYPE_CLASSIFICATION,
+        MODEL_TYPE_DETECTION,
+    }:
+        raise ValueError(f"Unsupported model_type {spec.model_type!r}")
+
+    configure_mlflow(settings)
+    tags = lineage_tags(
+        stage=STAGE_REGRESSION,
+        model_type=spec.model_type,
+        architecture=spec.architecture,
+        variant=spec.variant,
+        config_path=str(spec.config_path) if spec.config_path else None,
+        baseline_model_uri=spec.baseline_model_uri,
+        candidate_model_uri=spec.candidate_model_uri,
+        dataset_name=spec.dataset_name,
+        dataset_root=spec.dataset_root,
+        dataset_split=spec.dataset_split,
+    )
+
+    metrics = dict(spec.metrics)
+    metrics["regression_passed"] = int(bool(spec.regression_passed))
+
+    with start_run(
+        run_name=f"{spec.experiment_name}_regression",
+        tags=tags,
+        params=spec.params,
+    ) as run:
+        run_id = run.info.run_id
+        if metrics:
+            log_metrics(metrics)
+
+        for path, artifact_subdir in spec.artifacts:
+            local = Path(path)
+            if local.is_file():
+                log_artifact(local, artifact_path=artifact_subdir)
+            elif local.is_dir():
+                log_artifacts(local, artifact_path=artifact_subdir)
+
+    return RegressionTrackingResult(
+        run_id=run_id,
+        regression_passed=bool(spec.regression_passed),
     )

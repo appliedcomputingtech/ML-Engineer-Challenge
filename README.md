@@ -49,12 +49,14 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 │   ├── validate.py      # Validate / release-gate CLI
 │   ├── ab_test.py       # Offline A/B test CLI
 │   ├── drift.py         # Drift detection CLI
+│   ├── regression.py    # Performance regression CLI
 │   └── benchmarks_report.py  # Aggregate export metrics
 ├── configs/train/       # Classification / detection train YAMLs
 ├── configs/optimize/    # Export / quantization YAMLs
 ├── configs/validate/    # Release-gate validate YAMLs
 ├── configs/ab_test/     # Offline A/B comparison YAMLs
 ├── configs/drift/       # Drift detection YAMLs
+├── configs/regression/  # Performance regression YAMLs
 ├── configs/transforms/  # Albumentations train/val recipes
 ├── configs/mlflow.yml   # Local MLflow tracking + artifact store defaults
 ├── benchmarks/          # Aggregated comparison reports (make benchmarks)
@@ -84,6 +86,7 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 | `make validate CONFIG=...` | Release-gate validate; set `production_ready` on pass |
 | `make ab_test CONFIG=...` | Offline A/B (`production_ready` vs `challenger`); optional promote |
 | `make drift CONFIG=...` | Drift vs passing validate reference (PSI / KS / chi-square) |
+| `make regression CONFIG=...` | Quality + latency/size budgets vs `production_ready` |
 | `make format` | Format code with ruff |
 | `make lint` | Run ruff + docstring coverage checks |
 | `make docstrings` | Check docstring coverage (interrogate) |
@@ -242,6 +245,16 @@ make drift CONFIG=configs/drift/efficientnet_b0_tiny_imagenet.yml
 ```
 
 Primary checks (PCA space): PSI (`psi_max`), KS (`ks_frac_failed`), and chi-square on soft-cluster assignments. Optional `prediction_model` enables secondary score drift. Any gated trip sets `drift_detected=1` and exits non-zero. Drift never moves registry aliases.
+
+### Performance regression
+
+Compare a **candidate** to **`production_ready`** on quality deltas and optimize latency/size budgets:
+
+```bash
+make regression CONFIG=configs/regression/efficientnet_b0_tiny_imagenet.yml
+```
+
+Baseline quality comes from the latest passing validate; the candidate is re-scored on the locked eval split. Latency/size come from each side’s optimize run. Any exceeded budget sets `regression_passed=0` and exits non-zero. Regression never moves registry aliases.
 
 ## MLflow tracking (foundation)
 

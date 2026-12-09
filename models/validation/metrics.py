@@ -48,6 +48,7 @@ LATENCY_MS_GPU = "latency_ms_gpu"
 THROUGHPUT_IMGS_S = "throughput_imgs_s"
 
 VALIDATION_PASSED = "validation_passed"
+REGRESSION_PASSED = "regression_passed"
 
 CLASSIFICATION_SCALAR_KEYS = frozenset(
     {

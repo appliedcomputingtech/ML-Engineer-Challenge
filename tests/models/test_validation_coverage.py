@@ -27,6 +27,7 @@ from models.validation.config import (
     ValidateModelConfig,
     load_validate_config,
 )
+from models.validation.regression_config import load_regression_config
 from models.validation.detect_eval import (
     _metric_from_results,
     evaluate_detector,
@@ -98,6 +99,31 @@ def test_num_workers_zero_preserved_in_validate_and_ab(tmp_path: Path):
         )
     )
     assert load_ab_test_config(ab_path).eval.num_workers == 0
+
+    reg_path = tmp_path / "reg.yml"
+    reg_path.write_text(
+        yaml.dump(
+            {
+                "experiment": {"name": "r", "output_dir": str(tmp_path / "ro")},
+                "model": {
+                    "architecture": "efficientnet",
+                    "variant": "efficientnet_b0",
+                    "num_classes": 2,
+                },
+                "baseline": {"mlflow_model_uri": "models:/x/1"},
+                "candidate": {"mlflow_model_uri": "models:/x/2"},
+                "eval": {
+                    "dataset": {
+                        "name": "image_folder",
+                        "root": str(data_root),
+                        "split": "val",
+                    },
+                    "num_workers": 0,
+                },
+            }
+        )
+    )
+    assert load_regression_config(reg_path).eval.num_workers == 0
 
 
 def test_primary_metric_for_model_type():

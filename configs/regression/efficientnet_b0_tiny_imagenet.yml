@@ -1,0 +1,36 @@
+# Performance regression: candidate vs production_ready budgets.
+experiment:
+  name: efficientnet_b0_tiny_imagenet_regression
+  output_dir: models/artifacts/efficientnet_b0_tiny_imagenet/regression
+  device: auto
+
+model:
+  architecture: efficientnet
+  variant: efficientnet_b0
+  num_classes: 200
+  mlflow_model_name: efficientnet_b0_tiny_imagenet
+
+baseline:
+  mlflow_model_alias: production_ready
+
+candidate:
+  mlflow_model_alias: challenger
+  # Or pin an explicit URI/version:
+  # mlflow_model_uri: models:/efficientnet_b0_tiny_imagenet/2
+
+eval:
+  dataset:
+    name: tiny_imagenet
+    root: datasets/tiny-imagenet-200/tiny-imagenet-200
+    split: val
+  transforms_recipe: imagenet_classify
+  image_size: 224
+  batch_size: 64
+  num_workers: 4
+
+budgets:
+  max_top1_drop: 0.02
+  max_macro_f1_drop: 0.03
+  max_ece_increase: 0.05
+  max_latency_ratio: 1.25
+  max_size_mb_increase: 5.0
