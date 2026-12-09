@@ -1,0 +1,61 @@
+# Data drift in embedding space. The embedder is independent of the
+# classifier production_ready pin — use a stable encoder (pretrained,
+# weights_path, or a future similarity registry model).
+experiment:
+  name: efficientnet_b0_tiny_imagenet_drift
+  output_dir: models/artifacts/efficientnet_b0_tiny_imagenet/drift
+  device: auto
+
+# Primary: who produces embeddings for reference + current window.
+embedding_model:
+  architecture: efficientnet
+  variant: efficientnet_b0
+  num_classes: 1000
+  pretrained: true
+  # Or pin a registry similarity / encoder model:
+  # mlflow_model_name: tiny_imagenet_similarity
+  # mlflow_model_alias: production_ready
+  # weights_path: path/to/encoder.pt
+
+# Optional secondary: prediction-score drift vs a classifier validate.
+# prediction_model:
+#   architecture: efficientnet
+#   variant: efficientnet_b0
+#   num_classes: 200
+#   mlflow_model_name: efficientnet_b0_tiny_imagenet
+
+# reference_run_id: <validate or prior drift run with matching embedding_model_uri>
+
+# Bootstrap PCA when no tagged reference run exists yet:
+reference:
+  eval:
+    dataset:
+      name: tiny_imagenet
+      root: datasets/tiny-imagenet-200/tiny-imagenet-200
+      split: val
+    transforms_recipe: imagenet_classify
+    image_size: 224
+    batch_size: 64
+    num_workers: 4
+    max_batches: 20
+
+current:
+  eval:
+    dataset:
+      name: tiny_imagenet
+      root: datasets/tiny-imagenet-200/tiny-imagenet-200
+      split: val
+    transforms_recipe: imagenet_classify
+    image_size: 224
+    batch_size: 64
+    num_workers: 4
+  # Or production dumps from the same embedder:
+  # embeddings_path: path/to/window_embeddings.npy
+
+include_prediction_drift: false
+gate_on_prediction_drift: false
+
+thresholds:
+  max_psi: 0.25
+  alpha: 0.05
+  max_ks_frac_failed: 0.1

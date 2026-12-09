@@ -48,6 +48,46 @@ def parse_models_uri(model_uri: str) -> tuple[str, str | None, str | None]:
     return name, version, alias
 
 
+def model_uris_match(
+    left: str,
+    right: str,
+    *,
+    settings: MlflowSettings | None = None,
+) -> bool:
+    """True when two model identities refer to the same artifact.
+
+    Exact string equality covers ``pretrained:`` / ``weights:`` tags and
+    identical ``models:/`` URIs. Alias URIs (``models:/name/production_ready``)
+    are resolved to concrete versions so they match validate tags that log
+    ``models:/name/<ver>``.
+    """
+    a = left.strip()
+    b = right.strip()
+    if a == b:
+        return True
+    if not (a.startswith("models:/") and b.startswith("models:/")):
+        return False
+    try:
+        name_a, ver_a, alias_a = parse_models_uri(a)
+        name_b, ver_b, alias_b = parse_models_uri(b)
+    except ValueError:
+        return False
+    if name_a != name_b:
+        return False
+    if ver_a is not None and ver_b is not None:
+        return str(ver_a) == str(ver_b)
+    try:
+        concrete_a = resolve_checkpoint_uri(
+            name_a, version=ver_a, alias=alias_a, settings=settings
+        )
+        concrete_b = resolve_checkpoint_uri(
+            name_b, version=ver_b, alias=alias_b, settings=settings
+        )
+    except Exception:
+        return False
+    return concrete_a == concrete_b
+
+
 def _concrete_model_uri(
     *,
     mlflow_model_uri: str | None,

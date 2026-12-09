@@ -24,6 +24,7 @@ from models.mlflow_tracking.lineage import (
     MODEL_TYPE_CLASSIFICATION,
     MODEL_TYPE_DETECTION,
     STAGE_AB_TEST,
+    STAGE_DRIFT,
     STAGE_OPTIMIZE,
     STAGE_TRAIN,
     STAGE_VALIDATE,
@@ -301,6 +302,7 @@ class ValidateRunSpec:
     source_run_id: str | None = None
     config_path: str | Path | None = None
     candidate_model_uri: str | None = None
+    embedding_model_uri: str | None = None
     dataset_name: str | None = None
     dataset_root: str | None = None
     dataset_split: str | None = None
@@ -332,6 +334,7 @@ def log_validate_run(
         source_run_id=spec.source_run_id,
         config_path=str(spec.config_path) if spec.config_path else None,
         candidate_model_uri=spec.candidate_model_uri,
+        embedding_model_uri=spec.embedding_model_uri,
         dataset_name=spec.dataset_name,
         dataset_root=spec.dataset_root,
         dataset_split=spec.dataset_split,
@@ -442,4 +445,86 @@ def log_ab_test_run(
     return ABTestTrackingResult(
         run_id=run_id,
         challenger_wins=bool(spec.challenger_wins),
+    )
+
+
+@dataclass(frozen=True)
+class DriftTrackingResult:
+    """Identifiers produced by a successful drift logging pass."""
+
+    run_id: str
+    drift_detected: bool
+
+
+@dataclass(frozen=True)
+class DriftRunSpec:
+    """Inputs for ``log_drift_run``."""
+
+    experiment_name: str
+    model_type: str
+    architecture: str
+    variant: str
+    params: Mapping[str, Any]
+    metrics: Mapping[str, float | int]
+    artifacts: Sequence[tuple[str | Path, str | None]] = ()
+    config_path: str | Path | None = None
+    candidate_model_uri: str | None = None
+    embedding_model_uri: str | None = None
+    dataset_name: str | None = None
+    dataset_root: str | None = None
+    dataset_split: str | None = None
+    drift_detected: bool = False
+
+
+def log_drift_run(
+    spec: DriftRunSpec,
+    *,
+    settings: MlflowSettings | None = None,
+) -> DriftTrackingResult:
+    """Log a drift-detection run.
+
+    Does **not** set or move ``production_ready`` / ``challenger``.
+    """
+    if spec.model_type not in {
+        MODEL_TYPE_CLASSIFICATION,
+        MODEL_TYPE_DETECTION,
+    }:
+        raise ValueError(f"Unsupported model_type {spec.model_type!r}")
+
+    configure_mlflow(settings)
+    tags = lineage_tags(
+        stage=STAGE_DRIFT,
+        model_type=spec.model_type,
+        architecture=spec.architecture,
+        variant=spec.variant,
+        config_path=str(spec.config_path) if spec.config_path else None,
+        embedding_model_uri=spec.embedding_model_uri,
+        candidate_model_uri=spec.candidate_model_uri,
+        dataset_name=spec.dataset_name,
+        dataset_root=spec.dataset_root,
+        dataset_split=spec.dataset_split,
+    )
+
+    metrics = dict(spec.metrics)
+    metrics["drift_detected"] = int(bool(spec.drift_detected))
+
+    with start_run(
+        run_name=f"{spec.experiment_name}_drift",
+        tags=tags,
+        params=spec.params,
+    ) as run:
+        run_id = run.info.run_id
+        if metrics:
+            log_metrics(metrics)
+
+        for path, artifact_subdir in spec.artifacts:
+            local = Path(path)
+            if local.is_file():
+                log_artifact(local, artifact_path=artifact_subdir)
+            elif local.is_dir():
+                log_artifacts(local, artifact_path=artifact_subdir)
+
+    return DriftTrackingResult(
+        run_id=run_id,
+        drift_detected=bool(spec.drift_detected),
     )

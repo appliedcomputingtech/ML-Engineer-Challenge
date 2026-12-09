@@ -48,11 +48,13 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 │   ├── optimize.py      # Optimize / export CLI
 │   ├── validate.py      # Validate / release-gate CLI
 │   ├── ab_test.py       # Offline A/B test CLI
+│   ├── drift.py         # Drift detection CLI
 │   └── benchmarks_report.py  # Aggregate export metrics
 ├── configs/train/       # Classification / detection train YAMLs
 ├── configs/optimize/    # Export / quantization YAMLs
 ├── configs/validate/    # Release-gate validate YAMLs
 ├── configs/ab_test/     # Offline A/B comparison YAMLs
+├── configs/drift/       # Drift detection YAMLs
 ├── configs/transforms/  # Albumentations train/val recipes
 ├── configs/mlflow.yml   # Local MLflow tracking + artifact store defaults
 ├── benchmarks/          # Aggregated comparison reports (make benchmarks)
@@ -81,6 +83,7 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 | `make benchmarks` | Aggregate MLflow optimize metrics into `benchmarks/` |
 | `make validate CONFIG=...` | Release-gate validate; set `production_ready` on pass |
 | `make ab_test CONFIG=...` | Offline A/B (`production_ready` vs `challenger`); optional promote |
+| `make drift CONFIG=...` | Drift vs passing validate reference (PSI / KS / chi-square) |
 | `make format` | Format code with ruff |
 | `make lint` | Run ruff + docstring coverage checks |
 | `make docstrings` | Check docstring coverage (interrogate) |
@@ -229,6 +232,16 @@ make ab_test CONFIG=configs/ab_test/efficientnet_b0_tiny_imagenet.yml
 ```
 
 Baseline defaults to `production_ready`, candidate to `challenger`. Classification uses McNemar on per-example top-1 correctness plus a bootstrap CI for macro-F1. The challenger wins only if quality gates pass, the primary metric improves, and `pvalue < alpha`. Set `promote: true` to move `production_ready` to the challenger (and clear `challenger`) when that rule passes.
+
+### Drift detection
+
+Compare the **current image window** to a locked **embedding reference**. The embedder is configured separately via `embedding_model` (pretrained encoder, `weights_path`, or registry URI) and is **not** tied to classifier `production_ready`. PCA is fit once per embedder (validate tagged with `embedding_model_uri`, or `reference.eval` bootstrap) and only transformed on the current window.
+
+```bash
+make drift CONFIG=configs/drift/efficientnet_b0_tiny_imagenet.yml
+```
+
+Primary checks (PCA space): PSI (`psi_max`), KS (`ks_frac_failed`), and chi-square on soft-cluster assignments. Optional `prediction_model` enables secondary score drift. Any gated trip sets `drift_detected=1` and exits non-zero. Drift never moves registry aliases.
 
 ## MLflow tracking (foundation)
 

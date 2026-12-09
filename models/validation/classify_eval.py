@@ -68,6 +68,17 @@ def load_classifier_from_checkpoint(
     raise ValueError(f"Not a classifier architecture: {architecture}")
 
 
+def _avgpool_module(model: torch.nn.Module) -> torch.nn.Module:
+    """Return the backbone avgpool used as the penultimate embedding."""
+    backbone = getattr(model, "backbone", None)
+    if backbone is None or not hasattr(backbone, "avgpool"):
+        raise TypeError(
+            "Classifier must expose backbone.avgpool for embedding extract "
+            f"(got {type(model)!r})"
+        )
+    return backbone.avgpool
+
+
 @torch.inference_mode()
 def collect_pytorch_logits(
     model: torch.nn.Module,
@@ -77,19 +88,78 @@ def collect_pytorch_logits(
     max_batches: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Run ``model`` over ``loader``; return ``(y_true, logits)``."""
+    y_true, logits, _emb = collect_pytorch_logits_and_embeddings(
+        model,
+        loader,
+        device,
+        max_batches=max_batches,
+        collect_embeddings=False,
+    )
+    return y_true, logits
+
+
+@torch.inference_mode()
+def collect_pytorch_logits_and_embeddings(
+    model: torch.nn.Module,
+    loader: DataLoader,
+    device: torch.device,
+    *,
+    max_batches: int | None = None,
+    collect_embeddings: bool = True,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+    """Run ``model``; return ``(y_true, logits, embeddings_or_none)``.
+
+    Embeddings are flattened ``backbone.avgpool`` outputs (penultimate).
+    """
     model.eval()
     labels: list[np.ndarray] = []
     logits_list: list[np.ndarray] = []
-    for batch_idx, (images, targets) in enumerate(loader):
-        if max_batches is not None and batch_idx >= max_batches:
-            break
-        images = images.to(device, non_blocking=True)
-        out = model(images)
-        logits_list.append(out.detach().cpu().numpy())
-        labels.append(targets.detach().cpu().numpy())
+    emb_list: list[np.ndarray] = []
+    handle = None
+    if collect_embeddings:
+
+        def _hook(_module: torch.nn.Module, _inp: Any, out: torch.Tensor) -> None:
+            emb_list.append(torch.flatten(out.detach(), 1).cpu().numpy())
+
+        handle = _avgpool_module(model).register_forward_hook(_hook)
+    try:
+        for batch_idx, (images, targets) in enumerate(loader):
+            if max_batches is not None and batch_idx >= max_batches:
+                break
+            images = images.to(device, non_blocking=True)
+            out = model(images)
+            logits_list.append(out.detach().cpu().numpy())
+            labels.append(targets.detach().cpu().numpy())
+    finally:
+        if handle is not None:
+            handle.remove()
     if not labels:
         raise RuntimeError("Eval loader produced no batches")
-    return np.concatenate(labels), np.concatenate(logits_list)
+    y_true = np.concatenate(labels)
+    logits = np.concatenate(logits_list)
+    embeddings = np.concatenate(emb_list) if emb_list else None
+    return y_true, logits, embeddings
+
+
+@torch.inference_mode()
+def collect_pytorch_embeddings(
+    model: torch.nn.Module,
+    loader: DataLoader,
+    device: torch.device,
+    *,
+    max_batches: int | None = None,
+) -> np.ndarray:
+    """Return penultimate embeddings only."""
+    _y, _logits, emb = collect_pytorch_logits_and_embeddings(
+        model,
+        loader,
+        device,
+        max_batches=max_batches,
+        collect_embeddings=True,
+    )
+    if emb is None:
+        raise RuntimeError("Embedding collection returned None")
+    return emb
 
 
 def _static_onnx_batch_size(session: Any) -> int | None:

@@ -7,6 +7,8 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from models.mlflow_tracking.lineage import (
     ALIAS_PRODUCTION_READY,
     MODEL_TYPE_CLASSIFICATION,
@@ -23,8 +25,10 @@ from models.validation.artifacts import (
 )
 from models.validation.classify_eval import (
     build_eval_loader,
+    collect_pytorch_logits_and_embeddings,
     evaluate_onnx_classifier,
-    evaluate_pytorch_classifier,
+    load_classifier_from_checkpoint,
+    resolve_device,
 )
 from models.validation.config import (
     ClassifyValidateConfig,
@@ -47,6 +51,7 @@ from models.validation.metrics import (
     TOP1,
     TOP1_DROP,
     VALIDATION_PASSED,
+    compute_classification_metrics,
     scalar_metrics,
 )
 from models.validation.report import write_validation_reports
@@ -71,12 +76,36 @@ def _run_classify(
     model_uri: str | None,
     settings: MlflowSettings | None,
     work_dir: Path,
-) -> tuple[dict[str, dict[str, Any]], dict[str, float], dict[str, float]]:
+) -> tuple[
+    dict[str, dict[str, Any]],
+    dict[str, float],
+    dict[str, float],
+    np.ndarray | None,
+]:
+    """Score classify artifacts; optionally return penultimate embeddings."""
     loader = build_eval_loader(config.eval)
     artifact_metrics: dict[str, dict[str, Any]] = {}
-    pytorch = evaluate_pytorch_classifier(config, weights_path, loader=loader)
+    device = resolve_device(config.experiment.device)
+    model = load_classifier_from_checkpoint(
+        architecture=config.model.architecture,
+        variant=config.model.variant,
+        num_classes=int(config.model.num_classes),
+        weights_path=weights_path,
+        device=device,
+    )
+    want_emb = bool(config.embedding_reference.enabled)
+    _y_true, logits, embeddings = collect_pytorch_logits_and_embeddings(
+        model,
+        loader,
+        device,
+        max_batches=config.eval.max_batches,
+        collect_embeddings=want_emb,
+    )
+    pytorch = compute_classification_metrics(_y_true, logits)
     artifact_metrics["pytorch"] = pytorch
     baseline_top1 = float(pytorch[TOP1])
+    if embeddings is not None:
+        embeddings = np.asarray(embeddings, dtype=np.float64)
 
     drops: dict[str, float] = {}
     runtime: dict[str, float] = {}
@@ -122,7 +151,7 @@ def _run_classify(
             if artifact == "onnx":
                 runtime[LATENCY_MS_CPU] = lat
 
-    return artifact_metrics, drops, runtime
+    return artifact_metrics, drops, runtime, embeddings
 
 
 def _run_detect(
@@ -215,6 +244,8 @@ def run_validate(
     )
 
     weights_path = Path(resolved.weights_path)
+    embeddings = None
+    embedding_kwargs: dict[str, Any] | None = None
     if isinstance(config, DetectValidateConfig):
         model_type = MODEL_TYPE_DETECTION
         artifact_metrics, drops, runtime = _run_detect(
@@ -227,7 +258,7 @@ def run_validate(
         scalar_keys = DETECTION_SCALAR_KEYS
     else:
         model_type = MODEL_TYPE_CLASSIFICATION
-        artifact_metrics, drops, runtime = _run_classify(
+        artifact_metrics, drops, runtime, embeddings = _run_classify(
             config,
             weights_path,
             model_uri=resolved.model_uri,
@@ -235,6 +266,15 @@ def run_validate(
             work_dir=work_dir,
         )
         scalar_keys = CLASSIFICATION_SCALAR_KEYS
+        emb_cfg = config.embedding_reference
+        if emb_cfg.enabled and embeddings is not None:
+            embedding_kwargs = {
+                "n_components": emb_cfg.n_components,
+                "max_ref_embeddings": emb_cfg.max_ref_embeddings,
+                "n_bins": emb_cfg.n_bins,
+                "n_clusters": emb_cfg.n_clusters,
+                "random_state": emb_cfg.random_state,
+            }
 
     primary = artifact_metrics["pytorch"]
     gate_metrics = _flatten_for_gates(primary=primary, drops=drops, runtime=runtime)
@@ -263,10 +303,18 @@ def run_validate(
         VALIDATION_PASSED: int(validation_passed),
     }
 
+    # Persist embedding/PCA reference on every classify validate that collected
+    # embeddings (pass or fail) so drift can still pin reference_run_id.
+    # Classify validate embeddings are produced by the checkpoint under test;
+    # tag that identity so drift can filter references by embedder.
+    embedding_model_uri = resolved.model_uri if embedding_kwargs is not None else None
     report_paths = write_validation_reports(
         output_dir,
         summary=summary,
         artifact_metrics=artifact_metrics,
+        embeddings=embeddings if embedding_kwargs is not None else None,
+        embedding_kwargs=embedding_kwargs,
+        embedding_model_uri=embedding_model_uri,
     )
     summary["reports"] = report_paths
 
@@ -302,6 +350,7 @@ def run_validate(
             source_run_id=resolved.source_run_id,
             config_path=config.source_path,
             candidate_model_uri=resolved.model_uri,
+            embedding_model_uri=embedding_model_uri,
             dataset_name=dataset.name,
             dataset_root=dataset.root,
             dataset_split=dataset.split,

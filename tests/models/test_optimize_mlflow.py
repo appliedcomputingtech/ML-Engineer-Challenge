@@ -14,7 +14,11 @@ from models.architectures.efficientnet import EfficientNetModel
 from models.mlflow_tracking.client import configure_mlflow, log_artifact, start_run
 from models.mlflow_tracking.lineage import CHECKPOINT_ARTIFACT_PATH, STAGE_OPTIMIZE
 from models.mlflow_tracking.registry import register_checkpoint
-from models.mlflow_tracking.resolve import parse_models_uri, resolve_optimize_checkpoint
+from models.mlflow_tracking.resolve import (
+    model_uris_match,
+    parse_models_uri,
+    resolve_optimize_checkpoint,
+)
 from models.optimization.config import load_optimize_config
 from models.optimization.pipeline import optimize_from_path, run_optimize
 from models.optimization.tensorrt_utils import TensorRTStatus
@@ -45,6 +49,35 @@ def test_parse_models_uri():
     assert parse_models_uri("models:/demo/production_ready") == ("demo", None, "production_ready")
     with pytest.raises(ValueError, match="Unsupported model URI"):
         parse_models_uri("runs:/abc/checkpoints")
+
+
+def test_model_uris_match_exact_and_version():
+    assert model_uris_match("models:/demo/1", "models:/demo/1")
+    assert not model_uris_match("models:/demo/1", "models:/demo/2")
+    assert not model_uris_match(
+        "pretrained:efficientnet/efficientnet_b0",
+        "models:/demo/1",
+    )
+    assert model_uris_match(
+        "pretrained:efficientnet/efficientnet_b0",
+        "pretrained:efficientnet/efficientnet_b0",
+    )
+
+
+def test_model_uris_match_alias_to_version(
+    registered_eff_checkpoint, mlflow_env: Path
+):
+    from models.mlflow_tracking.lineage import ALIAS_PRODUCTION_READY
+    from models.mlflow_tracking.registry import set_alias
+
+    model_uri, _ckpt = registered_eff_checkpoint
+    set_alias("eff_opt_src", ALIAS_PRODUCTION_READY, 1)
+    assert model_uris_match(
+        model_uri, "models:/eff_opt_src/production_ready"
+    )
+    assert not model_uris_match(
+        "models:/eff_opt_src/production_ready", "models:/other/1"
+    )
 
 
 def test_resolve_prefers_explicit_weights_over_mlflow(

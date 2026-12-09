@@ -102,8 +102,13 @@ def test_validate_pass_sets_production_ready(tiny_validate_setup, mlflow_env):
     summary = run_validate(config)
     assert summary["validation_passed"] == 1
     assert summary["production_ready_uri"] == "models:/val_eff_demo/production_ready"
-    assert (Path(config.experiment.output_dir) / "validation_metrics.json").exists()
-    assert (Path(config.experiment.output_dir) / "score_histogram.json").exists()
+    out = Path(config.experiment.output_dir)
+    assert (out / "validation_metrics.json").exists()
+    assert (out / "score_histogram.json").exists()
+    assert (out / "pca.npz").exists()
+    assert (out / "reference_embeddings.npy").exists()
+    assert (out / "embedding_psi_bins.json").exists()
+    assert (out / "cluster_centers.npy").exists()
 
     client = MlflowClient()
     mv = client.get_model_version_by_alias("val_eff_demo", ALIAS_PRODUCTION_READY)

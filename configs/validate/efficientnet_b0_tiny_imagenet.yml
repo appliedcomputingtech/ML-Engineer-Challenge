@@ -41,4 +41,12 @@ gates:
   # max_latency_ms_cpu: 50.0
   # max_size_mb: 30.0
 
+# Lock penultimate embeddings + PCA for drift (fit on this eval split only).
+embedding_reference:
+  enabled: true
+  n_components: 32
+  max_ref_embeddings: 5000
+  n_bins: 10
+  n_clusters: 8
+
 promote_production_ready: true

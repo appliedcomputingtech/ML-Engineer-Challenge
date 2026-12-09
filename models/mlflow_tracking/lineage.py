@@ -15,6 +15,7 @@ TAG_DATASET_SPLIT = "dataset_split"
 TAG_DATASET_HASH = "dataset_hash"
 TAG_BASELINE_MODEL_URI = "baseline_model_uri"
 TAG_CANDIDATE_MODEL_URI = "candidate_model_uri"
+TAG_EMBEDDING_MODEL_URI = "embedding_model_uri"
 
 STAGE_TRAIN = "train"
 STAGE_OPTIMIZE = "optimize"
@@ -75,6 +76,7 @@ def lineage_tags(
     dataset_hash: str | None = None,
     baseline_model_uri: str | None = None,
     candidate_model_uri: str | None = None,
+    embedding_model_uri: str | None = None,
     extra: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """Build a tag dict for an MLflow run, omitting unset optional fields."""
@@ -92,6 +94,7 @@ def lineage_tags(
         TAG_DATASET_HASH: dataset_hash,
         TAG_BASELINE_MODEL_URI: baseline_model_uri,
         TAG_CANDIDATE_MODEL_URI: candidate_model_uri,
+        TAG_EMBEDDING_MODEL_URI: embedding_model_uri,
     }
     for key, value in optional.items():
         if value is not None and value != "":

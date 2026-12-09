@@ -110,17 +110,30 @@ def confidence_histogram(
     confidences: np.ndarray,
     *,
     n_bins: int = 15,
+    max_scores_stored: int = 5000,
 ) -> dict[str, Any]:
-    """Histogram of max-class confidences for drift reference artifacts."""
+    """Histogram of max-class confidences for drift reference artifacts.
+
+    Also stores a (possibly subsampled) raw ``scores`` list so KS drift can
+    compare against the same continuous reference, not only bin midpoints.
+    """
     confidences = np.asarray(confidences, dtype=np.float64).reshape(-1)
     edges = np.linspace(0.0, 1.0, n_bins + 1)
     counts, _ = np.histogram(confidences, bins=edges)
-    return {
+    payload: dict[str, Any] = {
         "n_bins": n_bins,
         "bin_edges": edges.tolist(),
         "counts": counts.astype(int).tolist(),
         "n_samples": int(confidences.size),
     }
+    if confidences.size:
+        if confidences.size <= max_scores_stored:
+            payload["scores"] = confidences.tolist()
+        else:
+            rng = np.random.default_rng(0)
+            idx = rng.choice(confidences.size, size=max_scores_stored, replace=False)
+            payload["scores"] = confidences[idx].tolist()
+    return payload
 
 
 def compute_classification_metrics(

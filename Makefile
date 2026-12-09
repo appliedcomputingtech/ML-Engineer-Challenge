@@ -1,6 +1,6 @@
 # ML Engineer Challenge
 
-.PHONY: download_all_datasets lint format docstrings tests check-all train optimize benchmarks validate ab_test
+.PHONY: download_all_datasets lint format docstrings tests check-all train optimize benchmarks validate ab_test drift
 
 download_all_datasets: ## Create datasets/ (if needed) and download all datasets
 	mkdir -p datasets
@@ -40,6 +40,10 @@ validate: ## Release-gate validate from a YAML config (CONFIG=configs/validate/.
 ab_test: ## Offline A/B test from a YAML config (CONFIG=configs/ab_test/....yml)
 	@if [ -z "$(CONFIG)" ]; then echo "Usage: make ab_test CONFIG=configs/ab_test/efficientnet_b0_tiny_imagenet.yml"; exit 1; fi
 	uv run python -m models.ab_test --config $(CONFIG)
+
+drift: ## Drift detection vs validate reference (CONFIG=configs/drift/....yml)
+	@if [ -z "$(CONFIG)" ]; then echo "Usage: make drift CONFIG=configs/drift/efficientnet_b0_tiny_imagenet.yml"; exit 1; fi
+	uv run python -m models.drift --config $(CONFIG)
 
 check-all: ## Run format, lint, docstrings, and tests
 	$(MAKE) format

@@ -65,6 +65,18 @@ class ValidateEvalConfig:
 
 
 @dataclass
+class EmbeddingReferenceConfig:
+    """Lock penultimate embeddings + PCA on the validate eval split."""
+
+    enabled: bool = True
+    n_components: int = 32
+    max_ref_embeddings: int = 5000
+    n_bins: int = 10
+    n_clusters: int = 8
+    random_state: int = 0
+
+
+@dataclass
 class ClassifyValidateConfig:
     """Validate config for ResNet / EfficientNet."""
 
@@ -74,6 +86,9 @@ class ClassifyValidateConfig:
     artifacts: list[str] = field(default_factory=lambda: ["pytorch"])
     gates: GateThresholds = field(default_factory=GateThresholds)
     promote_production_ready: bool = True
+    embedding_reference: EmbeddingReferenceConfig = field(
+        default_factory=EmbeddingReferenceConfig
+    )
     source_path: Path | None = None
 
 
@@ -224,6 +239,32 @@ def _parse_eval(raw: Any, *, detection: bool) -> ValidateEvalConfig:
     )
 
 
+def _parse_embedding_reference(raw: Any) -> EmbeddingReferenceConfig:
+    if raw is None:
+        return EmbeddingReferenceConfig()
+    data = _require_mapping(raw, "embedding_reference")
+    n_components = int(data.get("n_components", 32))
+    max_ref = int(data.get("max_ref_embeddings", 5000))
+    n_bins = int(data.get("n_bins", 10))
+    n_clusters = int(data.get("n_clusters", 8))
+    if n_components < 1:
+        raise ValueError("embedding_reference.n_components must be >= 1")
+    if max_ref < 1:
+        raise ValueError("embedding_reference.max_ref_embeddings must be >= 1")
+    if n_bins < 1:
+        raise ValueError("embedding_reference.n_bins must be >= 1")
+    if n_clusters < 1:
+        raise ValueError("embedding_reference.n_clusters must be >= 1")
+    return EmbeddingReferenceConfig(
+        enabled=bool(data.get("enabled", True)),
+        n_components=n_components,
+        max_ref_embeddings=max_ref,
+        n_bins=n_bins,
+        n_clusters=n_clusters,
+        random_state=int(data.get("random_state", 0)),
+    )
+
+
 def _parse_artifacts(raw: Any) -> list[str]:
     if raw is None:
         return ["pytorch"]
@@ -290,6 +331,7 @@ def load_validate_config(path: str | Path) -> ValidateConfig:
         artifacts=artifacts,
         gates=gates,
         promote_production_ready=promote,
+        embedding_reference=_parse_embedding_reference(data.get("embedding_reference")),
         source_path=path,
     )
 
@@ -327,5 +369,6 @@ def apply_model_uri_override(
         artifacts=list(config.artifacts),
         gates=config.gates,
         promote_production_ready=config.promote_production_ready,
+        embedding_reference=config.embedding_reference,
         source_path=config.source_path,
     )

@@ -354,7 +354,15 @@ def test_run_classify_export_scoring(tmp_path: Path):
             return_value=MagicMock(),
         ),
         patch(
-            "models.validation.pipeline.evaluate_pytorch_classifier",
+            "models.validation.pipeline.load_classifier_from_checkpoint",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "models.validation.pipeline.collect_pytorch_logits_and_embeddings",
+            return_value=(MagicMock(), MagicMock(), None),
+        ),
+        patch(
+            "models.validation.pipeline.compute_classification_metrics",
             return_value={TOP1: 0.8, "macro_f1": 0.7},
         ),
         patch(
@@ -370,7 +378,7 @@ def test_run_classify_export_scoring(tmp_path: Path):
             return_value=onnx_file,
         ),
     ):
-        metrics, drops, runtime = _run_classify(
+        metrics, drops, runtime, _embeddings = _run_classify(
             config,
             weights,
             model_uri="models:/c/1",
@@ -388,8 +396,16 @@ def test_run_classify_export_scoring(tmp_path: Path):
             return_value=MagicMock(),
         ),
         patch(
-            "models.validation.pipeline.evaluate_pytorch_classifier",
-            return_value={TOP1: 0.8},
+            "models.validation.pipeline.load_classifier_from_checkpoint",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "models.validation.pipeline.collect_pytorch_logits_and_embeddings",
+            return_value=(MagicMock(), MagicMock(), None),
+        ),
+        patch(
+            "models.validation.pipeline.compute_classification_metrics",
+            return_value={TOP1: 0.8, "macro_f1": 0.7},
         ),
         pytest.raises(FileNotFoundError, match="model_uri"),
     ):
@@ -407,8 +423,16 @@ def test_run_classify_export_scoring(tmp_path: Path):
             return_value=MagicMock(),
         ),
         patch(
-            "models.validation.pipeline.evaluate_pytorch_classifier",
-            return_value={TOP1: 0.8},
+            "models.validation.pipeline.load_classifier_from_checkpoint",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "models.validation.pipeline.collect_pytorch_logits_and_embeddings",
+            return_value=(MagicMock(), MagicMock(), None),
+        ),
+        patch(
+            "models.validation.pipeline.compute_classification_metrics",
+            return_value={TOP1: 0.8, "macro_f1": 0.7},
         ),
         patch(
             "models.validation.pipeline.find_optimize_run_for_model",
