@@ -316,6 +316,18 @@ uv run python -m models.model_cli promote --id <uuid> --alias production_ready
 curl -s http://127.0.0.1:8000/models | jq .
 ```
 
+### Predictions (inference logs)
+
+After `make db-init` (creates the `predictions` table), log inference results keyed by catalog `model_id`. Retries with the same `idempotency_key` (or the same `(request_id, model_id)`) return the existing row instead of inserting a duplicate. Workers can call `models.db.predictions.log_prediction` without HTTP.
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/predictions \
+  -H 'Content-Type: application/json' \
+  -d '{"model_id":"<uuid>","idempotency_key":"req-1","prediction":{"label":3},"confidence":0.91,"latency_ms":12.5}' | jq .
+
+curl -s 'http://127.0.0.1:8000/predictions?model_id=<uuid>' | jq .
+```
+
 ## MLflow tracking (foundation)
 
 Experiment lineage uses [MLflow](https://mlflow.org/) Tracking + Model Registry for **observability**: run metadata, metrics, artifact blobs, and registered model **versions**. Postgres owns promotion aliases (`production_ready` / `challenger`). YAML under `configs/train/` and `configs/optimize/` remains the authoring interface for job knobs.

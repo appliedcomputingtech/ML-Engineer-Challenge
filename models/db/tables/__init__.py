@@ -15,6 +15,13 @@ from models.db.tables.models import (
     ModelRecordCreate,
     ModelRecordRead,
 )
+from models.db.tables.predictions import (
+    PREDICTION_SOURCES,
+    Prediction,
+    PredictionBatchCreate,
+    PredictionCreate,
+    PredictionRead,
+)
 
 __all__ = [
     "DATASET_FORMATS",
@@ -28,4 +35,9 @@ __all__ = [
     "ModelRecord",
     "ModelRecordCreate",
     "ModelRecordRead",
+    "PREDICTION_SOURCES",
+    "Prediction",
+    "PredictionBatchCreate",
+    "PredictionCreate",
+    "PredictionRead",
 ]

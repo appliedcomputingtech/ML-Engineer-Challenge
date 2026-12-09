@@ -22,12 +22,20 @@ from models.db.repositories.models import (
     set_alias,
     update_mlflow_mirror,
 )
+from models.db.repositories.predictions import (
+    PredictionNotFoundError,
+    get_prediction_by_id,
+    insert_prediction,
+    insert_predictions,
+    list_predictions,
+)
 
 __all__ = [
     "DatasetAlreadyExistsError",
     "DatasetNotFoundError",
     "ModelAliasError",
     "ModelNotFoundError",
+    "PredictionNotFoundError",
     "clear_alias",
     "create_dataset",
     "create_model_record",
@@ -37,8 +45,12 @@ __all__ = [
     "get_latest_model_by_name",
     "get_model_by_id",
     "get_model_by_name_alias",
+    "get_prediction_by_id",
+    "insert_prediction",
+    "insert_predictions",
     "list_datasets",
     "list_models",
+    "list_predictions",
     "retire_model",
     "set_alias",
     "update_mlflow_mirror",
