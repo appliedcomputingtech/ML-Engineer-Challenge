@@ -319,7 +319,7 @@ def log_validate_run(
 ) -> ValidateTrackingResult:
     """Log a validate release-gate run.
 
-    Does **not** set ``production_ready`` — the pipeline calls ``set_alias``
+    Does **not** set ``production_ready`` — the pipeline promotes via Postgres
     after a passing gate when promotion is enabled.
     """
     if spec.model_type not in {
@@ -403,8 +403,8 @@ def log_ab_test_run(
 ) -> ABTestTrackingResult:
     """Log an A/B comparison run.
 
-    Does **not** set ``production_ready`` — the pipeline promotes only when
-    ``promote: true`` and the locked winner rule passes.
+    Does **not** set ``production_ready`` — the pipeline promotes via Postgres
+    only when ``promote: true`` and the locked winner rule passes.
     """
     if spec.model_type not in {
         MODEL_TYPE_CLASSIFICATION,

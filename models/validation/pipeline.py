@@ -10,11 +10,9 @@ from typing import Any
 import numpy as np
 
 from models.mlflow_tracking.lineage import (
-    ALIAS_PRODUCTION_READY,
     MODEL_TYPE_CLASSIFICATION,
     MODEL_TYPE_DETECTION,
 )
-from models.mlflow_tracking.registry import set_alias
 from models.mlflow_tracking.resolve import resolve_optimize_checkpoint
 from models.mlflow_tracking.settings import MlflowSettings
 from models.mlflow_tracking.stage_runs import ValidateRunSpec, log_validate_run
@@ -236,6 +234,7 @@ def run_validate(
     resolved = resolve_optimize_checkpoint(
         weights_path=config.model.weights_path,
         download_dir=work_dir / "checkpoint",
+        model_id=config.model.model_id,
         mlflow_model_uri=config.model.mlflow_model_uri,
         mlflow_model_name=config.model.mlflow_model_name,
         mlflow_model_version=config.model.mlflow_model_version,
@@ -360,28 +359,30 @@ def run_validate(
     )
     summary["mlflow_run_id"] = tracking.run_id
 
-    if (
-        validation_passed
-        and config.promote_production_ready
-        and resolved.registered_name
-        and resolved.version
-    ):
-        # Postgres owns promotion; MLflow alias is a best-effort mirror.
+    if validation_passed and config.promote_production_ready:
+        model_id = getattr(resolved, "model_id", None)
+        if not (model_id or (resolved.registered_name and resolved.version)):
+            raise RuntimeError(
+                "Cannot promote: model missing catalog model_id or "
+                "registry identity (registered_name + version)"
+            )
+        # Postgres is the only alias SoT; MLflow is not updated.
         from models.db.catalog_models import promote_production_ready
 
-        catalog_id = promote_production_ready(
+        promoted = promote_production_ready(
             name=resolved.registered_name,
             artifact_uri=weights_path,
             mlflow_model_uri=resolved.model_uri,
             registry_version=resolved.version,
+            model_id=model_id,
         )
-        if catalog_id:
-            summary["model_id"] = catalog_id
-        summary["production_ready_uri"] = set_alias(
-            resolved.registered_name,
-            ALIAS_PRODUCTION_READY,
-            resolved.version,
-            settings=settings,
-        )
+        if promoted is None:
+            raise RuntimeError(
+                "Cannot promote: catalog DB disabled or no model_records row "
+                "matched the candidate (Postgres is required for aliases)."
+            )
+        summary["model_id"] = promoted.model_id
+        summary["production_ready_uri"] = promoted.catalog_uri
+        summary["alias"] = promoted.alias
 
     return summary

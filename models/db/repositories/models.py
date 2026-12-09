@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlmodel import Session, col, select
 
 from models.db.tables.models import (
@@ -131,6 +131,23 @@ def get_model_by_name_alias(
     return row
 
 
+def get_latest_model_by_name(
+    session: Session,
+    name: str,
+    *,
+    active_only: bool = True,
+) -> ModelRecord:
+    """Return the newest catalog row for ``name`` (by ``created_at``)."""
+    statement = select(ModelRecord).where(ModelRecord.name == name.strip())
+    if active_only:
+        statement = statement.where(ModelRecord.status == "active")
+    statement = statement.order_by(col(ModelRecord.created_at).desc())
+    row = session.exec(statement).first()
+    if row is None:
+        raise ModelNotFoundError(f"Model not found: name={name!r}")
+    return row
+
+
 def list_models(
     session: Session,
     *,
@@ -228,11 +245,11 @@ def set_alias(
 ) -> ModelRecord:
     """Transactionally assign ``alias`` to ``model_id`` for its name.
 
-    Locks **all** rows for the target ``name`` with ``SELECT … FOR UPDATE``
-    (not only the current alias holder), clears any prior holder of
-    ``(name, alias)``, then sets the new one. Locking the whole name group
-    serializes concurrent first-time promotes when no holder exists yet.
-    Unique-index races still map to ``ModelAliasError`` (like dataset create).
+    Locks **all** rows for the target ``name`` with a single ordered
+    ``SELECT … FOR UPDATE`` (by ``id``), clears any prior holder of
+    ``(name, alias)``, then sets the new one. One ordered name-group lock
+    serializes concurrent promotes and avoids id-then-name deadlocks.
+    Unique-index races and lock failures map to ``ModelAliasError``.
 
     Args:
         session: Open SQLModel session (caller should not nest commits oddly).
@@ -248,46 +265,65 @@ def set_alias(
     if isinstance(model_id, str):
         model_id = uuid.UUID(model_id)
 
+    # Resolve name without a row lock so the name-group lock can use one
+    # ordered FOR UPDATE (avoids locking by id, then by name).
     target = session.exec(
-        select(ModelRecord).where(ModelRecord.id == model_id).with_for_update()
+        select(ModelRecord).where(ModelRecord.id == model_id)
     ).first()
     if target is None:
         raise ModelNotFoundError(f"Model not found: id={model_id}")
     if target.status != "active":
         raise ModelAliasError(f"Cannot set alias on retired model id={model_id}")
+    name = target.name
 
-    # Serialize all alias mutations for this name (including empty-holder races).
-    peers = session.exec(
-        select(ModelRecord)
-        .where(ModelRecord.name == target.name)
-        .with_for_update()
-    ).all()
-    now = datetime.now(UTC)
-    cleared = False
-    for peer in peers:
-        if peer.id == target.id:
-            continue
-        if peer.alias == alias_v:
-            peer.alias = None
-            peer.updated_at = now
-            session.add(peer)
-            cleared = True
-    # Flush clears before assign so unique (name, alias) never briefly doubles.
-    if cleared:
-        session.flush()
-
-    target.alias = alias_v
-    target.updated_at = now
-    session.add(target)
     try:
+        peers = list(
+            session.exec(
+                select(ModelRecord)
+                .where(ModelRecord.name == name)
+                .order_by(col(ModelRecord.id))
+                .with_for_update()
+            ).all()
+        )
+        locked_target = next((p for p in peers if p.id == model_id), None)
+        if locked_target is None:
+            raise ModelNotFoundError(f"Model not found: id={model_id}")
+        if locked_target.status != "active":
+            raise ModelAliasError(
+                f"Cannot set alias on retired model id={model_id}"
+            )
+
+        now = datetime.now(UTC)
+        cleared = False
+        for peer in peers:
+            if peer.id == locked_target.id:
+                continue
+            if peer.alias == alias_v:
+                peer.alias = None
+                peer.updated_at = now
+                session.add(peer)
+                cleared = True
+        # Flush clears before assign so unique (name, alias) never briefly doubles.
+        if cleared:
+            session.flush()
+
+        locked_target.alias = alias_v
+        locked_target.updated_at = now
+        session.add(locked_target)
         session.commit()
     except IntegrityError as exc:
         session.rollback()
         raise ModelAliasError(
-            f"Alias {alias_v!r} already held for name={target.name!r}"
+            f"Alias {alias_v!r} already held for name={name!r}"
         ) from exc
-    session.refresh(target)
-    return target
+    except OperationalError as exc:
+        session.rollback()
+        raise ModelAliasError(
+            f"Alias update failed for name={name!r} "
+            "(concurrent promote; retry)"
+        ) from exc
+    session.refresh(locked_target)
+    return locked_target
 
 
 def clear_alias(

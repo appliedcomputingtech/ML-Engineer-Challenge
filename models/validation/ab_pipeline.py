@@ -10,12 +10,9 @@ from typing import Any
 import numpy as np
 
 from models.mlflow_tracking.lineage import (
-    ALIAS_CHALLENGER,
-    ALIAS_PRODUCTION_READY,
     MODEL_TYPE_CLASSIFICATION,
     MODEL_TYPE_DETECTION,
 )
-from models.mlflow_tracking.registry import clear_alias, set_alias
 from models.mlflow_tracking.resolve import (
     ResolvedCheckpoint,
     resolve_optimize_checkpoint,
@@ -56,6 +53,7 @@ def _resolve_side(
     return resolve_optimize_checkpoint(
         weights_path=side.weights_path,
         download_dir=download_dir,
+        model_id=side.model_id,
         mlflow_model_uri=side.mlflow_model_uri,
         mlflow_model_name=side.mlflow_model_name,
         mlflow_model_version=side.mlflow_model_version,
@@ -282,29 +280,32 @@ def run_ab_test(
     }
 
     if config.promote and decision.challenger_wins:
-        if not (candidate.registered_name and candidate.version):
-            raise RuntimeError("Cannot promote: candidate missing registry identity")
-        # Postgres owns promotion; MLflow aliases are best-effort mirrors.
+        model_id = getattr(candidate, "model_id", None)
+        if not (model_id or (candidate.registered_name and candidate.version)):
+            raise RuntimeError(
+                "Cannot promote: candidate missing catalog model_id or "
+                "registry identity (registered_name + version)"
+            )
+        # Postgres is the only alias SoT; MLflow is not updated.
         from models.db.catalog_models import promote_production_ready
 
-        catalog_id = promote_production_ready(
+        promoted = promote_production_ready(
             name=candidate.registered_name,
             artifact_uri=candidate.weights_path,
             mlflow_model_uri=candidate.model_uri,
             registry_version=candidate.version,
+            model_id=model_id,
             clear_challenger=True,
         )
-        if catalog_id:
-            summary["model_id"] = catalog_id
-        production_uri = set_alias(
-            candidate.registered_name,
-            ALIAS_PRODUCTION_READY,
-            candidate.version,
-            settings=settings,
-        )
-        clear_alias(candidate.registered_name, ALIAS_CHALLENGER, settings=settings)
+        if promoted is None:
+            raise RuntimeError(
+                "Cannot promote: catalog DB disabled or no model_records row "
+                "matched the candidate (Postgres is required for aliases)."
+            )
+        summary["model_id"] = promoted.model_id
         summary["promoted"] = True
-        summary["production_ready_uri"] = production_uri
+        summary["production_ready_uri"] = promoted.catalog_uri
+        summary["alias"] = promoted.alias
 
     report_path = output_dir / "ab_test_report.json"
     write_json(report_path, summary)

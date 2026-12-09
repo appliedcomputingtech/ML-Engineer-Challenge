@@ -234,7 +234,7 @@ uv run python -m models.validate --config configs/validate/efficientnet_b0_tiny_
   --model-uri models:/efficientnet_b0_tiny_imagenet/1
 ```
 
-Validate always re-infers (never copies train metrics). Optional `artifacts: [pytorch, onnx, …]` also scores exports from the linked optimize run and checks `top1_drop`. On pass it logs `validation_passed=1` and sets `production_ready`; on failure the CLI exits non-zero and leaves the alias alone.
+Validate always re-infers (never copies train metrics). Optional `artifacts: [pytorch, onnx, …]` also scores exports from the linked optimize run and checks `top1_drop`. On pass it logs `validation_passed=1` and sets the Postgres `production_ready` alias; on failure the CLI exits non-zero and leaves the alias alone.
 
 ### A/B test
 
@@ -244,7 +244,7 @@ Compare two registry checkpoints on the same locked eval set:
 make ab_test CONFIG=configs/ab_test/efficientnet_b0_tiny_imagenet.yml
 ```
 
-Baseline defaults to `production_ready`, candidate to `challenger`. Classification uses McNemar on per-example top-1 correctness plus a bootstrap CI for macro-F1. The challenger wins only if quality gates pass, the primary metric improves, and `pvalue < alpha`. Set `promote: true` to move `production_ready` to the challenger (and clear `challenger`) when that rule passes.
+Baseline defaults to catalog `production_ready`, candidate to `challenger` (set the challenger pin first via `model_cli promote --alias challenger` or the API). Classification uses McNemar on per-example top-1 correctness plus a bootstrap CI for macro-F1. The challenger wins only if quality gates pass, the primary metric improves, and `pvalue < alpha`. Set `promote: true` to move Postgres `production_ready` to the challenger (and clear `challenger`) when that rule passes.
 
 ### Drift detection
 
@@ -308,7 +308,7 @@ Sample configs [`configs/train/efficientnet_b0_tiny_imagenet.yml`](configs/train
 
 ### Model records (Postgres SoT)
 
-After `make train`, a `model_records` row is inserted with an absolute `artifact_uri` (weights pointer). Validate / A/B promote set the `production_ready` alias **in Postgres first**; MLflow aliases are best-effort mirrors for the UI.
+After `make train`, a `model_records` row is inserted with an absolute `artifact_uri` (weights pointer). Validate / A/B promote set the `production_ready` alias **only in Postgres** (source of truth). Alias pins in stage YAML (`mlflow_model_alias`) resolve through the catalog, not the MLflow registry.
 
 ```bash
 make model-list
@@ -318,7 +318,7 @@ curl -s http://127.0.0.1:8000/models | jq .
 
 ## MLflow tracking (foundation)
 
-Experiment lineage uses [MLflow](https://mlflow.org/) Tracking + Model Registry. YAML under `configs/train/` and `configs/optimize/` remains the authoring interface for job knobs; MLflow owns run metadata, artifact URIs, and registered model versions/aliases.
+Experiment lineage uses [MLflow](https://mlflow.org/) Tracking + Model Registry for **observability**: run metadata, metrics, artifact blobs, and registered model **versions**. Postgres owns promotion aliases (`production_ready` / `challenger`). YAML under `configs/train/` and `configs/optimize/` remains the authoring interface for job knobs.
 
 Defaults live in [`configs/mlflow.yml`](configs/mlflow.yml):
 
@@ -326,7 +326,7 @@ Defaults live in [`configs/mlflow.yml`](configs/mlflow.yml):
 - Artifact root: `models/mlflow/artifacts`
 - Experiment name: `appliedcomputing-ml`
 
-Override with `MLFLOW_TRACKING_URI`, `MLFLOW_ARTIFACT_ROOT`, `MLFLOW_EXPERIMENT_NAME`, or `MLFLOW_CONFIG_PATH`. Helpers live in `models/mlflow_tracking/` (`configure_mlflow`, `start_run`, `register_checkpoint`, `resolve_model_uri`, `set_alias`). Registry aliases: `production_ready` (approved pin per model name), `challenger` (A/B candidate). Train/optimize must not set `production_ready`; only a passing validate (or A/B promote) will. Validate also logs `validation_passed` (`1`/`0`) on the run.
+Override with `MLFLOW_TRACKING_URI`, `MLFLOW_ARTIFACT_ROOT`, `MLFLOW_EXPERIMENT_NAME`, or `MLFLOW_CONFIG_PATH`. Helpers live in `models/mlflow_tracking/` (`configure_mlflow`, `start_run`, `register_checkpoint`, `resolve_model_uri`). Train/optimize must not set `production_ready`; only a passing validate (or A/B promote) will, and only in Postgres. Validate also logs `validation_passed` (`1`/`0`) on the run.
 
 `models/mlflow/` is gitignored. Train always logs/registers via `models.mlflow_tracking.stage_runs`; optimize always resolves a registry model and logs a `stage=optimize` run; validate re-scores on a locked eval set (`make validate CONFIG=...`).
 

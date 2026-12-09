@@ -39,6 +39,7 @@ class ABExperimentConfig:
 class ABModelSide:
     """One side of the A/B comparison (baseline or candidate)."""
 
+    model_id: str | None = None
     mlflow_model_uri: str | None = None
     mlflow_model_name: str | None = None
     mlflow_model_version: str | None = None
@@ -101,6 +102,7 @@ def _side_with_shared_name(
     else:
         alias = default_alias
     return {
+        "model_id": side_raw.get("model_id"),
         "mlflow_model_name": shared_name,
         "mlflow_model_alias": alias,
         "mlflow_model_uri": uri,
@@ -111,17 +113,19 @@ def _side_with_shared_name(
 
 def _parse_side(raw: Any, label: str) -> ABModelSide:
     data = _require_mapping(raw, label)
+    model_id = data.get("model_id")
     uri = data.get("mlflow_model_uri")
     name = data.get("mlflow_model_name")
-    if not uri and not name:
+    if not uri and not name and not model_id:
         raise ValueError(
-            f"{label} requires mlflow_model_uri or mlflow_model_name "
-            f"(e.g. alias production_ready / challenger)"
+            f"{label} requires model_id, mlflow_model_uri, or mlflow_model_name "
+            f"(e.g. catalog alias production_ready / challenger)"
         )
     version = data.get("mlflow_model_version")
     alias = data.get("mlflow_model_alias")
     weights = data.get("weights_path")
     return ABModelSide(
+        model_id=str(model_id) if model_id else None,
         mlflow_model_uri=str(uri) if uri else None,
         mlflow_model_name=str(name) if name else None,
         mlflow_model_version=str(version) if version is not None else None,

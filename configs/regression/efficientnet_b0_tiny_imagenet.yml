@@ -1,4 +1,5 @@
-# Performance regression: candidate vs production_ready budgets.
+# Performance regression: catalog challenger vs production_ready budgets.
+# Aliases resolve via Postgres; set challenger with model_cli / API before running.
 experiment:
   name: efficientnet_b0_tiny_imagenet_regression
   output_dir: models/artifacts/efficientnet_b0_tiny_imagenet/regression

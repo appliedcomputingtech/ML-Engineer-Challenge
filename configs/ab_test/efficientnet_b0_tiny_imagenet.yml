@@ -1,4 +1,5 @@
-# Offline A/B: production_ready (baseline) vs challenger (candidate).
+# Offline A/B: catalog production_ready (baseline) vs challenger (candidate).
+# Assign challenger first: uv run python -m models.model_cli promote --id <uuid> --alias challenger
 experiment:
   name: efficientnet_b0_tiny_imagenet_ab
   output_dir: models/artifacts/efficientnet_b0_tiny_imagenet/ab_test

@@ -83,10 +83,11 @@ def _load_torch_classifier(
         model = builder(pretrained=False, weights_path=str(path), **common)
         return model, identity
 
-    if model_cfg.mlflow_model_uri or model_cfg.mlflow_model_name:
+    if model_cfg.model_id or model_cfg.mlflow_model_uri or model_cfg.mlflow_model_name:
         resolved = resolve_optimize_checkpoint(
             weights_path=None,
             download_dir=work_dir / "checkpoint",
+            model_id=model_cfg.model_id,
             mlflow_model_uri=model_cfg.mlflow_model_uri,
             mlflow_model_name=model_cfg.mlflow_model_name,
             mlflow_model_version=model_cfg.mlflow_model_version,

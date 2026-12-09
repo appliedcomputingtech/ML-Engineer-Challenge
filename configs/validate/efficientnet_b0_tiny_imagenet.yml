@@ -2,7 +2,7 @@
 #
 # Resolves a registered train checkpoint, re-scores on the locked eval split,
 # optionally scores ONNX exports from the linked optimize run, and sets the
-# production_ready alias when all gates pass.
+# Postgres production_ready alias when all gates pass.
 experiment:
   name: efficientnet_b0_tiny_imagenet_validate
   output_dir: models/artifacts/efficientnet_b0_tiny_imagenet/validate
@@ -13,9 +13,11 @@ model:
   variant: efficientnet_b0
   num_classes: 200
   mlflow_model_name: efficientnet_b0_tiny_imagenet
-  # Name-only → latest. Pin a version/alias to re-score a specific checkpoint:
+  # Name-only → latest catalog row (or MLflow latest if catalog off).
+  # Pin a concrete version, catalog alias, or model_id:
   # mlflow_model_uri: models:/efficientnet_b0_tiny_imagenet/1
-  # mlflow_model_alias: production_ready
+  # mlflow_model_alias: production_ready   # resolves via Postgres catalog
+  # model_id: "<uuid>"
 
 artifacts: [pytorch, onnx, onnx_int8]
 

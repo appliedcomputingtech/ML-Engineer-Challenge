@@ -7,9 +7,15 @@ from pathlib import Path
 import pytest
 import torch
 import torch.nn as nn
+import yaml
 
 from models.architectures.base import ClassifierModel, Device
-from models.db.settings import ENV_DATABASE_ENABLED, ENV_LOAD_DOTENV
+from models.db.settings import (
+    ENV_CONFIG_PATH,
+    ENV_DATABASE_ENABLED,
+    ENV_DATABASE_URL,
+    ENV_LOAD_DOTENV,
+)
 from models.mlflow_tracking.settings import (
     ENV_ARTIFACT_ROOT,
     ENV_EXPERIMENT_NAME,
@@ -25,6 +31,25 @@ def _disable_catalog_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setenv(ENV_LOAD_DOTENV, "false")
     monkeypatch.setenv(ENV_DATABASE_ENABLED, "false")
+
+
+@pytest.fixture
+def catalog_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Enable an isolated SQLite model/dataset catalog under ``tmp_path``."""
+    from models.db.session import init_db, reset_engine
+    from models.db.settings import load_database_settings
+
+    db_path = tmp_path / "catalog.db"
+    cfg = tmp_path / "database.yml"
+    cfg.write_text(yaml.safe_dump({"url": f"sqlite:///{db_path}", "enabled": True}))
+    monkeypatch.setenv(ENV_LOAD_DOTENV, "false")
+    monkeypatch.setenv(ENV_CONFIG_PATH, str(cfg))
+    monkeypatch.setenv(ENV_DATABASE_URL, f"sqlite:///{db_path}")
+    monkeypatch.setenv(ENV_DATABASE_ENABLED, "true")
+    reset_engine()
+    init_db(load_database_settings())
+    yield tmp_path
+    reset_engine()
 
 
 @pytest.fixture

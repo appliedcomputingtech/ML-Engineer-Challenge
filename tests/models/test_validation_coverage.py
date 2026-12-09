@@ -534,6 +534,141 @@ def test_run_validate_detection_branch(tmp_path: Path, mlflow_env: Path):
     assert "pytorch" in summary["artifacts_scored"]
 
 
+def test_run_validate_promote_fails_hard_when_catalog_misses(
+    tmp_path: Path, mlflow_env: Path
+):
+    from models.mlflow_tracking.resolve import ResolvedCheckpoint
+
+    config = DetectValidateConfig(
+        experiment=ValidateExperimentConfig(
+            name="det", output_dir=str(tmp_path / "out"), device="cpu"
+        ),
+        model=ValidateModelConfig(
+            architecture="yolo",
+            variant="yolov8n",
+            mlflow_model_uri="models:/yolo/1",
+        ),
+        eval=ValidateEvalConfig(
+            dataset=DatasetSpec(name="image_folder", root=None, split="val"),
+            yolo_data_yaml=str(tmp_path / "data.yaml"),
+            num_workers=0,
+        ),
+        artifacts=["pytorch"],
+        gates=GateThresholds(min_map50_95=0.0),
+        promote_production_ready=True,
+        source_path=None,
+    )
+    (tmp_path / "data.yaml").write_text("names: {0: a}\n")
+    resolved = ResolvedCheckpoint(
+        weights_path=str(tmp_path / "best.pt"),
+        source="mlflow",
+        model_uri="models:/yolo/1",
+        registered_name="yolo",
+        version="1",
+        source_run_id="src",
+        model_id="11111111-1111-1111-1111-111111111111",
+    )
+    (tmp_path / "best.pt").write_bytes(b"pt")
+
+    with (
+        patch(
+            "models.validation.pipeline.resolve_optimize_checkpoint",
+            return_value=resolved,
+        ),
+        patch(
+            "models.validation.pipeline.evaluate_pytorch_detector",
+            return_value={
+                MAP50_95: 0.5,
+                "map50": 0.6,
+                "precision": 0.5,
+                "recall": 0.5,
+            },
+        ),
+        patch(
+            "models.validation.pipeline.log_validate_run",
+            return_value=SimpleNamespace(run_id="vr1"),
+        ),
+        patch(
+            "models.db.catalog_models.promote_production_ready",
+            return_value=None,
+        ),
+    ):
+        with pytest.raises(RuntimeError, match="catalog DB disabled"):
+            run_validate(config)
+
+
+def test_run_validate_promotes_with_model_id_only(
+    tmp_path: Path, mlflow_env: Path
+):
+    from models.db.catalog_models import PromoteResult
+    from models.mlflow_tracking.resolve import ResolvedCheckpoint
+
+    config = DetectValidateConfig(
+        experiment=ValidateExperimentConfig(
+            name="det", output_dir=str(tmp_path / "out"), device="cpu"
+        ),
+        model=ValidateModelConfig(
+            architecture="yolo",
+            variant="yolov8n",
+            mlflow_model_uri="models:/yolo/1",
+        ),
+        eval=ValidateEvalConfig(
+            dataset=DatasetSpec(name="image_folder", root=None, split="val"),
+            yolo_data_yaml=str(tmp_path / "data.yaml"),
+            num_workers=0,
+        ),
+        artifacts=["pytorch"],
+        gates=GateThresholds(min_map50_95=0.0),
+        promote_production_ready=True,
+        source_path=None,
+    )
+    (tmp_path / "data.yaml").write_text("names: {0: a}\n")
+    model_id = "22222222-2222-2222-2222-222222222222"
+    resolved = ResolvedCheckpoint(
+        weights_path=str(tmp_path / "best.pt"),
+        source="catalog",
+        model_uri="catalog:yolo/22222222",
+        registered_name="yolo",
+        version=None,
+        source_run_id=None,
+        model_id=model_id,
+    )
+    (tmp_path / "best.pt").write_bytes(b"pt")
+    promoted = PromoteResult(
+        model_id=model_id, name="yolo", alias="production_ready"
+    )
+
+    with (
+        patch(
+            "models.validation.pipeline.resolve_optimize_checkpoint",
+            return_value=resolved,
+        ),
+        patch(
+            "models.validation.pipeline.evaluate_pytorch_detector",
+            return_value={
+                MAP50_95: 0.5,
+                "map50": 0.6,
+                "precision": 0.5,
+                "recall": 0.5,
+            },
+        ),
+        patch(
+            "models.validation.pipeline.log_validate_run",
+            return_value=SimpleNamespace(run_id="vr1"),
+        ),
+        patch(
+            "models.db.catalog_models.promote_production_ready",
+            return_value=promoted,
+        ) as promote_mock,
+    ):
+        summary = run_validate(config)
+
+    assert summary["production_ready_uri"] == "catalog:yolo/production_ready"
+    assert summary["model_id"] == model_id
+    promote_mock.assert_called_once()
+    assert promote_mock.call_args.kwargs["model_id"] == model_id
+
+
 def test_ab_cli_promoted_and_challenger_wins(tmp_path: Path):
     data_root = _write_images(tmp_path / "images")
     cfg = tmp_path / "ab.yml"
@@ -563,7 +698,7 @@ def test_ab_cli_promoted_and_challenger_wins(tmp_path: Path):
         "models.ab_test.run_ab_test",
         return_value={
             "promoted": True,
-            "production_ready_uri": "models:/x/production_ready",
+            "production_ready_uri": "catalog:x/production_ready",
             "challenger_wins": True,
             "decision": {"reasons": []},
         },
@@ -687,3 +822,110 @@ def test_ab_detect_config_and_pipeline_mocked(tmp_path: Path):
     assert summary["mlflow_run_id"] == "ab1"
     assert summary["challenger_wins"] is False  # scalar pvalue placeholder
     assert summary["pvalue_primary"] == 1.0
+
+
+def test_ab_promotes_with_model_id_only(tmp_path: Path, mlflow_env: Path):
+    from models.db.catalog_models import PromoteResult
+    from models.mlflow_tracking.resolve import ResolvedCheckpoint
+    from models.validation.ab import ABDecision
+    from models.validation.ab_pipeline import run_ab_test
+
+    data_root = _write_images(tmp_path / "images")
+    cfg_path = tmp_path / "ab_mid.yml"
+    cfg_path.write_text(
+        yaml.dump(
+            {
+                "experiment": {
+                    "name": "cls_ab",
+                    "output_dir": str(tmp_path / "out"),
+                    "device": "cpu",
+                },
+                "model": {
+                    "architecture": "efficientnet",
+                    "variant": "efficientnet_b0",
+                    "num_classes": 2,
+                },
+                "baseline": {"mlflow_model_uri": "models:/y/1"},
+                "candidate": {"model_id": "33333333-3333-3333-3333-333333333333"},
+                "eval": {
+                    "dataset": {
+                        "name": "image_folder",
+                        "root": str(data_root),
+                        "split": "val",
+                    },
+                    "num_workers": 0,
+                },
+                "promote": True,
+            }
+        )
+    )
+    config = load_ab_test_config(cfg_path)
+    model_id = "33333333-3333-3333-3333-333333333333"
+    base = ResolvedCheckpoint(
+        weights_path=str(tmp_path / "b.pt"),
+        source="mlflow",
+        model_uri="models:/y/1",
+        registered_name="y",
+        version="1",
+        source_run_id="s1",
+    )
+    cand = ResolvedCheckpoint(
+        weights_path=str(tmp_path / "c.pt"),
+        source="catalog",
+        model_uri="catalog:y/33333333",
+        registered_name="y",
+        version=None,
+        source_run_id=None,
+        model_id=model_id,
+    )
+    (tmp_path / "b.pt").write_bytes(b"b")
+    (tmp_path / "c.pt").write_bytes(b"c")
+    decision = ABDecision(
+        challenger_wins=True,
+        primary_metric=TOP1,
+        baseline_primary=0.3,
+        candidate_primary=0.9,
+        delta_primary=0.6,
+        pvalue_primary=0.01,
+        alpha=0.05,
+        gates_passed=True,
+        gate_failures=[],
+        reasons=["ok"],
+    )
+    scored = {
+        "baseline_metrics": {TOP1: 0.3, "top5": 0.5, "macro_f1": 0.3},
+        "candidate_metrics": {TOP1: 0.9, "top5": 0.95, "macro_f1": 0.9},
+        "mcnemar": None,
+        "macro_f1_bootstrap": None,
+        "decision": decision,
+        "pvalue_primary": 0.01,
+        "primary_metric": TOP1,
+    }
+    promoted = PromoteResult(
+        model_id=model_id, name="y", alias="production_ready"
+    )
+
+    with (
+        patch(
+            "models.validation.ab_pipeline.resolve_optimize_checkpoint",
+            side_effect=[base, cand],
+        ),
+        patch(
+            "models.validation.ab_pipeline._run_classify_ab",
+            return_value=scored,
+        ),
+        patch(
+            "models.validation.ab_pipeline.log_ab_test_run",
+            return_value=SimpleNamespace(run_id="ab2"),
+        ),
+        patch(
+            "models.db.catalog_models.promote_production_ready",
+            return_value=promoted,
+        ) as promote_mock,
+    ):
+        summary = run_ab_test(config)
+
+    assert summary["promoted"] is True
+    assert summary["model_id"] == model_id
+    promote_mock.assert_called_once()
+    assert promote_mock.call_args.kwargs["model_id"] == model_id

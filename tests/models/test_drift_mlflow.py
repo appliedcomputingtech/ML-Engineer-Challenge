@@ -327,10 +327,11 @@ def test_load_drift_config_prediction_drift_defaults_off(tmp_path: Path):
 
 
 def test_find_latest_validate_matches_alias_to_version(
-    tmp_path: Path, mlflow_env: Path
+    tmp_path: Path, mlflow_env: Path, catalog_db: Path
 ):
-    from models.mlflow_tracking.lineage import ALIAS_PRODUCTION_READY
-    from models.mlflow_tracking.registry import set_alias
+    from models.db.catalog_models import attach_mlflow_mirror, register_trained_model
+    from models.db.session import get_session
+    from models.db.repositories.models import set_alias as catalog_set_alias
     from models.validation.drift_reference import find_latest_passing_validate_run
     from tests.models.conftest import register_local_checkpoint
 
@@ -338,7 +339,17 @@ def test_find_latest_validate_matches_alias_to_version(
     ckpt = tmp_path / "encoder.pt"
     ckpt.write_bytes(b"weights")
     version_uri = register_local_checkpoint("drift_alias_demo", ckpt)
-    set_alias("drift_alias_demo", ALIAS_PRODUCTION_READY, 1)
+    row = register_trained_model(
+        name="drift_alias_demo",
+        model_type="classification",
+        artifact_uri=str(ckpt),
+        architecture="efficientnet",
+        variant="efficientnet_b0",
+    )
+    assert row is not None
+    attach_mlflow_mirror(row.id, mlflow_model_uri=version_uri, registry_version="1")
+    with get_session() as session:
+        catalog_set_alias(session, row.id, "production_ready")
     rng = np.random.default_rng(7)
     raw = rng.normal(size=(40, 8))
     run_id, _, _ = _seed_embedding_validate_run(
@@ -351,6 +362,10 @@ def test_find_latest_validate_matches_alias_to_version(
         embedding_model_uri="models:/drift_alias_demo/production_ready"
     )
     assert found.run_id == run_id
+    found_catalog = find_latest_passing_validate_run(
+        embedding_model_uri="catalog:drift_alias_demo/production_ready"
+    )
+    assert found_catalog.run_id == run_id
 
 
 def test_drift_pipeline_embedding_no_drift(tmp_path: Path, mlflow_env: Path):

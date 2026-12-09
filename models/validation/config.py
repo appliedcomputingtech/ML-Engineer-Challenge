@@ -46,6 +46,7 @@ class ValidateModelConfig:
     variant: str
     num_classes: int | None = None
     weights_path: str | None = None
+    model_id: str | None = None
     mlflow_model_uri: str | None = None
     mlflow_model_name: str | None = None
     mlflow_model_version: str | None = None
@@ -184,6 +185,7 @@ def _parse_model(raw: Any) -> ValidateModelConfig:
 
     num_classes = data.get("num_classes")
     weights_path = data.get("weights_path")
+    model_id = data.get("model_id")
     mlflow_model_uri = data.get("mlflow_model_uri")
     mlflow_model_name = data.get("mlflow_model_name")
     mlflow_model_version = data.get("mlflow_model_version")
@@ -193,6 +195,7 @@ def _parse_model(raw: Any) -> ValidateModelConfig:
         variant=variant,
         num_classes=int(num_classes) if num_classes is not None else None,
         weights_path=str(weights_path) if weights_path else None,
+        model_id=str(model_id) if model_id else None,
         mlflow_model_uri=str(mlflow_model_uri) if mlflow_model_uri else None,
         mlflow_model_name=str(mlflow_model_name) if mlflow_model_name else None,
         mlflow_model_version=(
@@ -348,6 +351,7 @@ def apply_model_uri_override(
         variant=config.model.variant,
         num_classes=config.model.num_classes,
         weights_path=config.model.weights_path,
+        model_id=None,
         mlflow_model_uri=model_uri,
         mlflow_model_name=None,
         mlflow_model_version=None,

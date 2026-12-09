@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 
 import pytest
-import yaml
 from fastapi.testclient import TestClient
 
 from models.db.catalog_models import (
@@ -23,29 +22,8 @@ from models.db.repositories.models import (
 )
 from models.db.resolve_model import resolve_model
 from models.db.session import get_session, init_db, reset_engine
-from models.db.settings import (
-    ENV_CONFIG_PATH,
-    ENV_DATABASE_ENABLED,
-    ENV_DATABASE_URL,
-    ENV_LOAD_DOTENV,
-    load_database_settings,
-)
+from models.db.settings import load_database_settings
 from models.model_cli import main as model_cli_main
-
-
-@pytest.fixture
-def catalog_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    db_path = tmp_path / "catalog.db"
-    cfg = tmp_path / "database.yml"
-    cfg.write_text(yaml.safe_dump({"url": f"sqlite:///{db_path}", "enabled": True}))
-    monkeypatch.setenv(ENV_LOAD_DOTENV, "false")
-    monkeypatch.setenv(ENV_CONFIG_PATH, str(cfg))
-    monkeypatch.setenv(ENV_DATABASE_URL, f"sqlite:///{db_path}")
-    monkeypatch.setenv(ENV_DATABASE_ENABLED, "true")
-    reset_engine()
-    init_db(load_database_settings())
-    yield tmp_path
-    reset_engine()
 
 
 def _write_ckpt(path: Path) -> Path:
@@ -151,6 +129,41 @@ def test_set_alias_maps_integrity_error(catalog_db: Path, monkeypatch) -> None:
             set_alias(session, row.id, "production_ready")
 
 
+def test_set_alias_maps_operational_error(catalog_db: Path, monkeypatch) -> None:
+    """Deadlock / lock failures must surface as ModelAliasError, not a raw 500."""
+    from sqlalchemy.exc import OperationalError
+
+    row = register_trained_model(
+        name="deadlock",
+        model_type="classification",
+        artifact_uri=str(_write_ckpt(catalog_db / "deadlock.pt")),
+    )
+    assert row is not None
+    with get_session() as session:
+
+        def boom() -> None:
+            raise OperationalError("SELECT", {}, Exception("deadlock detected"))
+
+        monkeypatch.setattr(session, "commit", boom)
+        with pytest.raises(ModelAliasError, match="concurrent promote"):
+            set_alias(session, row.id, "production_ready")
+
+
+def test_promote_by_model_id_alone(catalog_db: Path) -> None:
+    """Catalog promote works with model_id even when registry version is absent."""
+    ckpt = _write_ckpt(catalog_db / "mid_only.pt")
+    row = register_trained_model(
+        name="mid_only",
+        model_type="classification",
+        artifact_uri=str(ckpt),
+    )
+    assert row is not None
+    promoted = promote_production_ready(model_id=str(row.id))
+    assert promoted is not None
+    assert promoted.model_id == str(row.id)
+    assert promoted.catalog_uri == "catalog:mid_only/production_ready"
+
+
 def test_promote_helper_and_mlflow_mirror(catalog_db: Path) -> None:
     ckpt = _write_ckpt(catalog_db / "p.pt")
     row = register_trained_model(
@@ -165,13 +178,15 @@ def test_promote_helper_and_mlflow_mirror(catalog_db: Path) -> None:
         mlflow_model_uri="models:/promo/1",
         registry_version="1",
     )
-    model_id = promote_production_ready(
+    promoted = promote_production_ready(
         name="promo",
         mlflow_model_uri="models:/promo/1",
         registry_version="1",
         artifact_uri=str(ckpt),
     )
-    assert model_id == str(row.id)
+    assert promoted is not None
+    assert promoted.model_id == str(row.id)
+    assert promoted.catalog_uri == "catalog:promo/production_ready"
     resolved = resolve_model(name="promo", alias="production_ready")
     assert resolved.mlflow_model_uri == "models:/promo/1"
 

@@ -43,15 +43,16 @@ class OptimizeExperimentConfig:
 class OptimizeModelConfig:
     """Model to export.
 
-    Requires an MLflow registry identity (``mlflow_model_uri`` or
-    ``mlflow_model_name``, or CLI ``--model-uri``). Optional ``weights_path``
-    overrides the downloaded checkpoint with a local file.
+    Requires a catalog/MLflow identity (``model_id``, ``mlflow_model_uri``,
+    ``mlflow_model_name``, or CLI ``--model-uri``). Aliases resolve via
+    Postgres. Optional ``weights_path`` overrides the checkpoint file.
     """
 
     architecture: str
     variant: str
     weights_path: str | None = None
     num_classes: int | None = None
+    model_id: str | None = None
     mlflow_model_uri: str | None = None
     mlflow_model_name: str | None = None
     mlflow_model_version: str | None = None
@@ -190,11 +191,13 @@ def _parse_weights(model_raw: dict[str, Any]) -> str | None:
 
 
 def _parse_mlflow_model_fields(model_raw: dict[str, Any]) -> dict[str, str | None]:
-    """Parse required MLflow registry identity fields from ``model:``."""
+    """Parse catalog / MLflow identity fields from ``model:``."""
+    model_id = model_raw.get("model_id")
     uri = model_raw.get("mlflow_model_uri")
     name = model_raw.get("mlflow_model_name")
     version = model_raw.get("mlflow_model_version")
     alias = model_raw.get("mlflow_model_alias")
+    model_id_s = str(model_id).strip() if model_id not in (None, "") else None
     uri_s = str(uri).strip() if uri not in (None, "") else None
     name_s = str(name).strip() if name not in (None, "") else None
     version_s = str(version).strip() if version not in (None, "") else None
@@ -207,17 +210,18 @@ def _parse_mlflow_model_fields(model_raw: dict[str, Any]) -> dict[str, str | Non
         raise ValueError(
             "Provide only one of model.mlflow_model_version or model.mlflow_model_alias"
         )
-    if (version_s or alias_s) and not name_s and not uri_s:
+    if (version_s or alias_s) and not name_s and not uri_s and not model_id_s:
         raise ValueError(
-            "model.mlflow_model_version/alias require model.mlflow_model_name "
-            "or model.mlflow_model_uri"
+            "model.mlflow_model_version/alias require model.mlflow_model_name, "
+            "model.mlflow_model_uri, or model.model_id"
         )
-    if not uri_s and not name_s:
+    if not uri_s and not name_s and not model_id_s:
         raise ValueError(
-            "Optimize requires model.mlflow_model_uri or model.mlflow_model_name "
-            "(or CLI --model-uri)"
+            "Optimize requires model.model_id, model.mlflow_model_uri, or "
+            "model.mlflow_model_name (or CLI --model-uri)"
         )
     return {
+        "model_id": model_id_s,
         "mlflow_model_uri": uri_s,
         "mlflow_model_name": name_s,
         "mlflow_model_version": version_s,
@@ -321,10 +325,11 @@ def load_optimize_config(
         raise ValueError("tensorrt must be a mapping")
 
     if model_uri:
-        # CLI override wins over YAML weights / MLflow identity fields.
+        # CLI override wins over YAML weights / catalog identity fields.
         model_raw = {
             **model_raw,
             "weights_path": None,
+            "model_id": None,
             "mlflow_model_uri": model_uri,
             "mlflow_model_name": None,
             "mlflow_model_version": None,

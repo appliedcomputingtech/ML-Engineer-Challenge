@@ -28,15 +28,17 @@ class DriftExperimentConfig:
 
 @dataclass
 class DriftModelConfig:
-    """A registry / path / pretrained encoder used by drift.
+    """A catalog / path / pretrained encoder used by drift.
 
     For ``embedding_model``, the head is unused (penultimate avgpool).
     ``pretrained: true`` loads ImageNet weights without a registry pin.
+    Aliases resolve via the Postgres catalog.
     """
 
     architecture: str
     variant: str
     num_classes: int = 1000
+    model_id: str | None = None
     mlflow_model_uri: str | None = None
     mlflow_model_name: str | None = None
     mlflow_model_version: str | None = None
@@ -86,19 +88,23 @@ class DriftConfig:
 
 def embedding_model_identity(model: DriftModelConfig) -> str:
     """Stable string identity for tags / reference matching."""
+    if model.model_id:
+        return f"catalog_id:{model.model_id}"
     if model.mlflow_model_uri:
         return model.mlflow_model_uri.strip()
     if model.mlflow_model_name:
         if model.mlflow_model_version is not None:
             return f"models:/{model.mlflow_model_name}/{model.mlflow_model_version}"
         alias = model.mlflow_model_alias or "production_ready"
-        return f"models:/{model.mlflow_model_name}/{alias}"
+        # Catalog SoT for aliases (not an MLflow registry alias URI).
+        return f"catalog:{model.mlflow_model_name}/{alias}"
     if model.weights_path:
         return f"weights:{Path(model.weights_path).resolve()}"
     if model.pretrained:
         return f"pretrained:{model.architecture}/{model.variant}"
     raise ValueError(
-        "embedding_model needs mlflow identity, weights_path, or pretrained: true"
+        "embedding_model needs model_id / mlflow identity, weights_path, "
+        "or pretrained: true"
     )
 
 
@@ -142,6 +148,7 @@ def _parse_model(raw: Any, *, label: str, default_alias: bool) -> DriftModelConf
             "(supports resnet/efficientnet)"
         )
     num_classes = int(data.get("num_classes") or 1000)
+    model_id = data.get("model_id")
     uri = data.get("mlflow_model_uri")
     name = data.get("mlflow_model_name")
     alias = data.get("mlflow_model_alias")
@@ -156,16 +163,19 @@ def _parse_model(raw: Any, *, label: str, default_alias: bool) -> DriftModelConf
         and version is None
         and not weights
         and not pretrained
+        and not model_id
     ):
         alias = "production_ready"
-    if not (uri or name or weights or pretrained):
+    if not (uri or name or weights or pretrained or model_id):
         raise ValueError(
-            f"{label} requires mlflow_model_uri/name, weights_path, or pretrained: true"
+            f"{label} requires model_id, mlflow_model_uri/name, weights_path, "
+            "or pretrained: true"
         )
     return DriftModelConfig(
         architecture=architecture,
         variant=variant,
         num_classes=num_classes,
+        model_id=str(model_id) if model_id else None,
         mlflow_model_uri=str(uri) if uri else None,
         mlflow_model_name=str(name) if name else None,
         mlflow_model_version=str(version) if version is not None else None,

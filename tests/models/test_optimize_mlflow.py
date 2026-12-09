@@ -65,16 +65,26 @@ def test_model_uris_match_exact_and_version():
 
 
 def test_model_uris_match_alias_to_version(
-    registered_eff_checkpoint, mlflow_env: Path
+    registered_eff_checkpoint, mlflow_env: Path, catalog_db: Path
 ):
-    from models.mlflow_tracking.lineage import ALIAS_PRODUCTION_READY
-    from models.mlflow_tracking.registry import set_alias
+    from models.db.catalog_models import attach_mlflow_mirror, register_trained_model
+    from models.db.session import get_session
+    from models.db.repositories.models import set_alias as catalog_set_alias
 
-    model_uri, _ckpt = registered_eff_checkpoint
-    set_alias("eff_opt_src", ALIAS_PRODUCTION_READY, 1)
-    assert model_uris_match(
-        model_uri, "models:/eff_opt_src/production_ready"
+    model_uri, ckpt = registered_eff_checkpoint
+    row = register_trained_model(
+        name="eff_opt_src",
+        model_type="classification",
+        artifact_uri=str(ckpt),
+        architecture="efficientnet",
+        variant="efficientnet_b0",
     )
+    assert row is not None
+    attach_mlflow_mirror(row.id, mlflow_model_uri=model_uri, registry_version="1")
+    with get_session() as session:
+        catalog_set_alias(session, row.id, "production_ready")
+    assert model_uris_match(model_uri, "models:/eff_opt_src/production_ready")
+    assert model_uris_match(model_uri, "catalog:eff_opt_src/production_ready")
     assert not model_uris_match(
         "models:/eff_opt_src/production_ready", "models:/other/1"
     )

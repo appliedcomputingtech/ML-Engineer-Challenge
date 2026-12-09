@@ -57,6 +57,7 @@ def _resolve_side(
     return resolve_optimize_checkpoint(
         weights_path=side.weights_path,
         download_dir=download_dir,
+        model_id=side.model_id,
         mlflow_model_uri=side.mlflow_model_uri,
         mlflow_model_name=side.mlflow_model_name,
         mlflow_model_version=side.mlflow_model_version,

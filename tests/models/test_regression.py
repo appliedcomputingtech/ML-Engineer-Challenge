@@ -21,7 +21,10 @@ from models.mlflow_tracking.lineage import (
     STAGE_REGRESSION,
     STAGE_VALIDATE,
 )
-from models.mlflow_tracking.registry import register_checkpoint, set_alias
+from models.db.catalog_models import attach_mlflow_mirror, register_trained_model
+from models.db.session import get_session
+from models.db.repositories.models import set_alias as catalog_set_alias
+from models.mlflow_tracking.registry import register_checkpoint
 from models.mlflow_tracking.search import search_runs_by_stage
 from models.regression import main as regression_main
 from models.validation.regression import (
@@ -100,12 +103,12 @@ def _write_image_folder(root: Path, *, n_per_class: int = 4) -> Path:
 
 
 @pytest.fixture
-def regression_setup(tmp_path: Path, mlflow_env: Path):
+def regression_setup(tmp_path: Path, mlflow_env: Path, catalog_db: Path):
     """Register baseline + candidate; seed validate/optimize metrics."""
     configure_mlflow()
     data_root = _write_image_folder(tmp_path / "images")
 
-    def _register(name: str, seed: int) -> str:
+    def _register(name: str, seed: int) -> tuple[str, Path]:
         model = EfficientNetModel(
             variant="efficientnet_b0",
             num_classes=2,
@@ -118,12 +121,34 @@ def regression_setup(tmp_path: Path, mlflow_env: Path):
             log_artifact(ckpt, artifact_path=CHECKPOINT_ARTIFACT_PATH)
             run_id = run.info.run_id
         registered = register_checkpoint(name="reg_demo", run_id=run_id)
-        return registered.model_uri
+        return registered.model_uri, ckpt
 
-    baseline_uri = _register("base", 0)
-    candidate_uri = _register("cand", 1)
-    set_alias("reg_demo", "production_ready", "1")
-    set_alias("reg_demo", "challenger", "2")
+    baseline_uri, ckpt_base = _register("base", 0)
+    candidate_uri, ckpt_cand = _register("cand", 1)
+    row_base = register_trained_model(
+        name="reg_demo",
+        model_type="classification",
+        artifact_uri=str(ckpt_base),
+        architecture="efficientnet",
+        variant="efficientnet_b0",
+    )
+    row_cand = register_trained_model(
+        name="reg_demo",
+        model_type="classification",
+        artifact_uri=str(ckpt_cand),
+        architecture="efficientnet",
+        variant="efficientnet_b0",
+    )
+    assert row_base and row_cand
+    attach_mlflow_mirror(
+        row_base.id, mlflow_model_uri=baseline_uri, registry_version="1"
+    )
+    attach_mlflow_mirror(
+        row_cand.id, mlflow_model_uri=candidate_uri, registry_version="2"
+    )
+    with get_session() as session:
+        catalog_set_alias(session, row_base.id, "production_ready")
+        catalog_set_alias(session, row_cand.id, "challenger")
 
     with start_run(
         run_name="base_validate",

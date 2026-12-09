@@ -30,12 +30,10 @@ from models.mlflow_tracking.registry import (
     download_model_artifacts,
     ensure_registered_model,
     find_checkpoint_file,
-    get_model_version,
     latest_model_version,
     register_checkpoint,
     resolve_checkpoint_uri,
     resolve_model_uri,
-    set_alias,
 )
 from models.mlflow_tracking.settings import (
     ENV_ARTIFACT_ROOT,
@@ -152,23 +150,13 @@ def test_configure_register_alias_and_download(mlflow_env: Path, tmp_path: Path)
     resolved = resolve_checkpoint_uri("demo_resnet", settings=settings)
     assert resolved == "models:/demo_resnet/1"
 
-    alias_uri = set_alias(
-        "demo_resnet",
-        ALIAS_PRODUCTION_READY,
-        registered.version,
-        settings=settings,
-    )
-    assert alias_uri == "models:/demo_resnet/production_ready"
-    mv = get_model_version("demo_resnet", alias=ALIAS_PRODUCTION_READY, settings=settings)
-    assert str(mv.version) == "1"
     assert str(latest_model_version("demo_resnet", settings=settings).version) == "1"
-
     after_alias = resolve_checkpoint_uri("demo_resnet", settings=settings)
     assert after_alias == "models:/demo_resnet/1"
-    pinned = resolve_checkpoint_uri(
-        "demo_resnet", alias=ALIAS_PRODUCTION_READY, settings=settings
-    )
-    assert pinned == "models:/demo_resnet/1"
+    with pytest.raises(ValueError, match="Postgres"):
+        resolve_checkpoint_uri(
+            "demo_resnet", alias=ALIAS_PRODUCTION_READY, settings=settings
+        )
 
     download_root = tmp_path / "download"
     local = download_model_artifacts(
@@ -179,10 +167,10 @@ def test_configure_register_alias_and_download(mlflow_env: Path, tmp_path: Path)
     assert found.read_bytes() == b"checkpoint-bytes"
 
 
-def test_resolve_checkpoint_uri_name_only_prefers_latest_over_alias(
+def test_resolve_checkpoint_uri_name_only_prefers_latest(
     mlflow_env: Path, tmp_path: Path
 ):
-    """Name-only must not stick on production_ready after a newer train."""
+    """Name-only uses the latest registered version (not catalog aliases)."""
     settings = configure_mlflow()
     ensure_registered_model("demo_resnet", settings=settings)
 
@@ -191,13 +179,7 @@ def test_resolve_checkpoint_uri_name_only_prefers_latest_over_alias(
     with start_run(run_name="v1") as run:
         log_artifact(ckpt1, artifact_path=CHECKPOINT_ARTIFACT_PATH)
         run_id_1 = run.info.run_id
-    v1 = register_checkpoint(name="demo_resnet", run_id=run_id_1, settings=settings)
-    set_alias(
-        "demo_resnet",
-        ALIAS_PRODUCTION_READY,
-        v1.version,
-        settings=settings,
-    )
+    register_checkpoint(name="demo_resnet", run_id=run_id_1, settings=settings)
 
     ckpt2 = tmp_path / "best2.pt"
     ckpt2.write_bytes(b"v2")
@@ -209,30 +191,19 @@ def test_resolve_checkpoint_uri_name_only_prefers_latest_over_alias(
     assert resolve_checkpoint_uri("demo_resnet", settings=settings) == (
         f"models:/demo_resnet/{v2.version}"
     )
-    assert resolve_checkpoint_uri(
-        "demo_resnet", alias=ALIAS_PRODUCTION_READY, settings=settings
-    ) == f"models:/demo_resnet/{v1.version}"
-
-
-def test_resolve_checkpoint_uri_alias_errors_propagate(
-    mlflow_env: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """Explicit alias lookups must surface registry failures."""
-    settings = configure_mlflow()
-    client = MagicMock()
-    client.get_model_version_by_alias.side_effect = MlflowException(
-        "backend unavailable",
-        error_code=pb.INTERNAL_ERROR,
-    )
-    monkeypatch.setattr(registry_mod, "_client", lambda _settings: client)
-
-    with pytest.raises(MlflowException, match="backend unavailable"):
+    with pytest.raises(ValueError, match="Postgres"):
         resolve_checkpoint_uri(
             "demo_resnet", alias=ALIAS_PRODUCTION_READY, settings=settings
         )
-    client.get_model_version_by_alias.assert_called_once_with(
-        "demo_resnet", ALIAS_PRODUCTION_READY
-    )
+
+
+def test_resolve_checkpoint_uri_rejects_alias(mlflow_env: Path):
+    """MLflow helper refuses aliases; Postgres owns production_ready/challenger."""
+    settings = configure_mlflow()
+    with pytest.raises(ValueError, match="Postgres"):
+        resolve_checkpoint_uri(
+            "demo_resnet", alias=ALIAS_PRODUCTION_READY, settings=settings
+        )
 
 
 def test_download_model_artifacts_passes_settings_uris(

@@ -167,16 +167,19 @@ def resolve_checkpoint_uri(
     """Resolve to a concrete ``models:/name/<version>`` URI.
 
     When neither version nor alias is given, uses the latest registered version.
-    Callers that want the approved pin must pass ``alias='production_ready'``
-    (or an equivalent ``models:/name/production_ready`` URI).
+    Aliases are **not** resolved here — Postgres owns ``production_ready`` /
+    ``challenger``. Pass a concrete version, or resolve aliases via
+    ``models.mlflow_tracking.resolve.resolve_optimize_checkpoint``.
     """
     if version is not None and alias is not None:
         raise ValueError("Provide only one of version or alias")
 
     if alias is not None:
         validate_alias(alias)
-        mv = _client(settings).get_model_version_by_alias(name, alias)
-        return f"models:/{name}/{mv.version}"
+        raise ValueError(
+            f"MLflow does not resolve alias {alias!r}; use the Postgres "
+            "catalog (resolve_optimize_checkpoint / resolve_model) instead."
+        )
 
     if version is not None:
         return f"models:/{name}/{version}"

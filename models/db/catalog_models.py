@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from models.db.repositories.models import (
     clear_alias,
     create_model_record,
     find_model_for_checkpoint,
+    get_model_by_id,
     set_alias,
     update_mlflow_mirror,
 )
@@ -20,6 +22,20 @@ from models.db.settings import load_database_settings
 from models.db.tables.models import ModelRecord, ModelRecordCreate
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class PromoteResult:
+    """Result of a Postgres catalog alias promote."""
+
+    model_id: str
+    name: str
+    alias: str
+
+    @property
+    def catalog_uri(self) -> str:
+        """Catalog-facing identity (not an MLflow ``models:/`` URI)."""
+        return f"catalog:{self.name}/{self.alias}"
 
 
 def database_catalog_enabled() -> bool:
@@ -87,20 +103,20 @@ def attach_mlflow_mirror(
         )
 
 
-def promote_production_ready(
+def promote_model_alias(
     *,
+    alias: str,
     name: str | None = None,
     artifact_uri: str | Path | None = None,
     mlflow_model_uri: str | None = None,
     registry_version: str | None = None,
     model_id: str | None = None,
     clear_challenger: bool = False,
-) -> str | None:
-    """Set ``production_ready`` in Postgres (SoT). Returns model id or None.
+) -> PromoteResult | None:
+    """Set a catalog alias in Postgres (SoT). MLflow is not updated.
 
     When the DB is disabled, returns ``None`` without error. When enabled but
-    no matching row is found, logs a warning and returns ``None`` so optional
-    MLflow mirroring can still proceed.
+    no matching row is found, logs a warning and returns ``None``.
     """
     if not database_catalog_enabled():
         return None
@@ -108,8 +124,6 @@ def promote_production_ready(
         row = None
         if model_id:
             try:
-                from models.db.repositories.models import get_model_by_id
-
                 row = get_model_by_id(session, model_id)
             except ModelNotFoundError:
                 row = None
@@ -132,7 +146,33 @@ def promote_production_ready(
                 mlflow_model_uri,
             )
             return None
-        updated = set_alias(session, row.id, "production_ready")
-        if clear_challenger and name:
-            clear_alias(session, name=name, alias="challenger")
-        return str(updated.id)
+        updated = set_alias(session, row.id, alias)
+        clear_name = name or updated.name
+        if clear_challenger and clear_name:
+            clear_alias(session, name=clear_name, alias="challenger")
+        return PromoteResult(
+            model_id=str(updated.id),
+            name=updated.name,
+            alias=alias,
+        )
+
+
+def promote_production_ready(
+    *,
+    name: str | None = None,
+    artifact_uri: str | Path | None = None,
+    mlflow_model_uri: str | None = None,
+    registry_version: str | None = None,
+    model_id: str | None = None,
+    clear_challenger: bool = False,
+) -> PromoteResult | None:
+    """Set ``production_ready`` in Postgres (SoT)."""
+    return promote_model_alias(
+        alias="production_ready",
+        name=name,
+        artifact_uri=artifact_uri,
+        mlflow_model_uri=mlflow_model_uri,
+        registry_version=registry_version,
+        model_id=model_id,
+        clear_challenger=clear_challenger,
+    )

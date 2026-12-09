@@ -211,6 +211,7 @@ def run_optimize(config: OptimizeConfig) -> dict[str, Any]:
     resolved = resolve_optimize_checkpoint(
         weights_path=config.model.weights_path,
         download_dir=export_dir / "mlflow_ckpt",
+        model_id=config.model.model_id,
         mlflow_model_uri=config.model.mlflow_model_uri,
         mlflow_model_name=config.model.mlflow_model_name,
         mlflow_model_version=config.model.mlflow_model_version,

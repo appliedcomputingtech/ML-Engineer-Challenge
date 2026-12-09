@@ -9,7 +9,6 @@ from unittest.mock import patch
 import pytest
 import yaml
 from mlflow import MlflowClient
-from mlflow.exceptions import MlflowException
 from PIL import Image
 
 from models.ab_test import main as ab_main
@@ -21,7 +20,11 @@ from models.mlflow_tracking.lineage import (
     CHECKPOINT_ARTIFACT_PATH,
     STAGE_AB_TEST,
 )
-from models.mlflow_tracking.registry import register_checkpoint, set_alias
+from models.db.catalog_models import register_trained_model
+from models.db.resolve_model import resolve_model
+from models.db.session import get_session
+from models.db.repositories.models import set_alias as catalog_set_alias
+from models.mlflow_tracking.registry import register_checkpoint
 from models.mlflow_tracking.search import search_runs_by_stage
 from models.training.config import DatasetSpec
 from models.validation.ab import ABDecision
@@ -45,7 +48,7 @@ def _write_image_folder(root: Path, *, n_per_class: int = 4) -> Path:
     return root
 
 
-def _register_ckpt(tmp_path: Path, name: str) -> str:
+def _register_ckpt(tmp_path: Path, name: str) -> tuple[str, Path]:
     model = EfficientNetModel(
         variant="efficientnet_b0",
         num_classes=2,
@@ -57,15 +60,16 @@ def _register_ckpt(tmp_path: Path, name: str) -> str:
     with start_run(run_name=f"train_{name}", tags={"stage": "train"}) as run:
         log_artifact(ckpt, artifact_path=CHECKPOINT_ARTIFACT_PATH)
         run_id = run.info.run_id
-    return register_checkpoint(name=name, run_id=run_id).model_uri
+    uri = register_checkpoint(name=name, run_id=run_id).model_uri
+    return uri, ckpt
 
 
 @pytest.fixture
-def ab_setup(tmp_path: Path, mlflow_env: Path):
+def ab_setup(tmp_path: Path, mlflow_env: Path, catalog_db: Path):
     configure_mlflow()
     data_root = _write_image_folder(tmp_path / "images")
     # Two versions under the same registered name.
-    uri_v1 = _register_ckpt(tmp_path, "ab_demo")
+    uri_v1, ckpt1 = _register_ckpt(tmp_path, "ab_demo")
     model = EfficientNetModel(
         variant="efficientnet_b0",
         num_classes=2,
@@ -77,9 +81,39 @@ def ab_setup(tmp_path: Path, mlflow_env: Path):
     with start_run(run_name="train_v2", tags={"stage": "train"}) as run:
         log_artifact(ckpt2, artifact_path=CHECKPOINT_ARTIFACT_PATH)
         run_id = run.info.run_id
-    uri_v2 = register_checkpoint(name="ab_demo", run_id=run_id).model_uri
-    set_alias("ab_demo", ALIAS_PRODUCTION_READY, 1)
-    set_alias("ab_demo", ALIAS_CHALLENGER, 2)
+    registered_v2 = register_checkpoint(name="ab_demo", run_id=run_id)
+    uri_v2 = registered_v2.model_uri
+
+    row1 = register_trained_model(
+        name="ab_demo",
+        model_type="classification",
+        artifact_uri=str(ckpt1),
+        architecture="efficientnet",
+        variant="efficientnet_b0",
+    )
+    row2 = register_trained_model(
+        name="ab_demo",
+        model_type="classification",
+        artifact_uri=str(ckpt2),
+        architecture="efficientnet",
+        variant="efficientnet_b0",
+    )
+    assert row1 and row2
+    from models.db.catalog_models import attach_mlflow_mirror
+
+    attach_mlflow_mirror(
+        row1.id,
+        mlflow_model_uri=uri_v1,
+        registry_version="1",
+    )
+    attach_mlflow_mirror(
+        row2.id,
+        mlflow_model_uri=uri_v2,
+        registry_version="2",
+    )
+    with get_session() as session:
+        catalog_set_alias(session, row1.id, ALIAS_PRODUCTION_READY)
+        catalog_set_alias(session, row2.id, ALIAS_CHALLENGER)
 
     def write_cfg(*, promote: bool = False) -> Path:
         path = tmp_path / f"ab_{promote}.yml"
@@ -123,6 +157,8 @@ def ab_setup(tmp_path: Path, mlflow_env: Path):
         "write_cfg": write_cfg,
         "uri_v1": uri_v1,
         "uri_v2": uri_v2,
+        "row1_id": str(row1.id),
+        "row2_id": str(row2.id),
     }
 
 
@@ -191,7 +227,7 @@ def test_load_ab_config_shared_name_with_versions(tmp_path: Path):
     assert cfg.candidate.mlflow_model_alias is None
 
 
-def test_ab_pipeline_smoke(ab_setup, mlflow_env):
+def test_ab_pipeline_smoke(ab_setup, mlflow_env, catalog_db):
     cfg = load_ab_test_config(ab_setup["write_cfg"](promote=False))
     summary = run_ab_test(cfg)
     assert summary["mlflow_run_id"]
@@ -226,7 +262,7 @@ def test_detection_ab_refuses_promote():
         run_ab_test(cfg)
 
 
-def test_ab_promote_moves_production_ready(ab_setup, mlflow_env):
+def test_ab_promote_moves_production_ready(ab_setup, mlflow_env, catalog_db):
     win = ABDecision(
         challenger_wins=True,
         primary_metric="top1",
@@ -244,23 +280,23 @@ def test_ab_promote_moves_production_ready(ab_setup, mlflow_env):
     ):
         summary = run_ab_test(cfg)
     assert summary["promoted"] is True
-    assert summary["production_ready_uri"] == "models:/ab_demo/production_ready"
-    client = MlflowClient()
-    mv = client.get_model_version_by_alias("ab_demo", ALIAS_PRODUCTION_READY)
-    assert str(mv.version) == "2"
-    with pytest.raises(MlflowException):
-        client.get_model_version_by_alias("ab_demo", ALIAS_CHALLENGER)
+    assert summary["production_ready_uri"] == "catalog:ab_demo/production_ready"
+    winner = resolve_model(name="ab_demo", alias="production_ready")
+    assert winner.model_id == ab_setup["row2_id"]
+    with pytest.raises(FileNotFoundError):
+        resolve_model(name="ab_demo", alias="challenger")
 
+    client = MlflowClient()
     run = client.get_run(summary["mlflow_run_id"])
     assert run.data.metrics.get("promoted") == 1.0
     report = json.loads(
         (Path(cfg.experiment.output_dir) / "ab_test_report.json").read_text()
     )
     assert report["promoted"] is True
-    assert report["production_ready_uri"] == "models:/ab_demo/production_ready"
+    assert report["production_ready_uri"] == "catalog:ab_demo/production_ready"
 
 
-def test_ab_no_promote_when_loses(ab_setup, mlflow_env):
+def test_ab_no_promote_when_loses(ab_setup, mlflow_env, catalog_db):
     lose = ABDecision(
         challenger_wins=False,
         primary_metric="top1",
@@ -280,12 +316,11 @@ def test_ab_no_promote_when_loses(ab_setup, mlflow_env):
             load_ab_test_config(ab_setup["write_cfg"](promote=True))
         )
     assert summary["promoted"] is False
-    client = MlflowClient()
-    mv = client.get_model_version_by_alias("ab_demo", ALIAS_PRODUCTION_READY)
-    assert str(mv.version) == "1"
+    winner = resolve_model(name="ab_demo", alias="production_ready")
+    assert winner.model_id == ab_setup["row1_id"]
 
 
-def test_ab_cli_exit_codes(ab_setup, mlflow_env):
+def test_ab_cli_exit_codes(ab_setup, mlflow_env, catalog_db):
     lose = ABDecision(
         challenger_wins=False,
         primary_metric="top1",
