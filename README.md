@@ -44,7 +44,8 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 │   ├── optimization/    # Export, quantize, benchmark, report helpers
 │   ├── validation/      # Release-gate metrics, gates, eval, pipeline
 │   ├── mlflow_tracking/ # MLflow settings, client, registry, lineage helpers
-│   ├── db/              # Postgres catalog settings, session, URI helpers
+│   ├── db/              # Postgres catalog settings, session, tables, repos
+│   ├── dataset_cli.py   # Dataset catalog CLI (register / list / seed)
 │   ├── train.py         # Training CLI
 │   ├── optimize.py      # Optimize / export CLI
 │   ├── validate.py      # Validate / release-gate CLI
@@ -84,6 +85,9 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 | `make db-up` | Start local Postgres via Docker Compose |
 | `make db-down` | Stop local Postgres |
 | `make db-init` | Create catalog tables (`python -m models.db`) |
+| `make dataset-seed` | Register CIFAR-100 + Tiny-ImageNet catalog defaults |
+| `make dataset-list` | List registered datasets |
+| `make api-dev` | Run catalog API (`uvicorn` on port 8000) |
 | `make tests` | Run the pytest suite with coverage for `models`, `monitoring`, and `api` |
 | `make train CONFIG=...` | Train from a YAML config (see Training) |
 | `make optimize CONFIG=...` | Export/quantize + per-artifact latency metrics |
@@ -268,10 +272,24 @@ Postgres is the source of truth for datasets, model records, and predictions (ca
 ```bash
 cp .env.example .env   # optional local overrides
 make db-up             # docker compose up -d --wait postgres
-make db-init           # create tables (no-op until catalog models land)
+make db-init           # create catalog tables (datasets, …)
+make dataset-seed      # register CIFAR-100 + Tiny-ImageNet defaults
+make dataset-list
+make api-dev           # http://127.0.0.1:8000
 ```
 
-Unit tests use SQLite in-memory/file URLs so CI does not require Docker. Helpers live in `models/db/` (`load_database_settings`, `get_session`, `init_db`, `normalize_uri`).
+Register a custom root and fetch it:
+
+```bash
+uv run python -m models.dataset_cli register \
+  --slug my_cifar --format cifar100 --root datasets/cifar-100-python \
+  --num-classes 100 --json
+
+curl -s http://127.0.0.1:8000/datasets | jq .
+curl -s 'http://127.0.0.1:8000/datasets/by-slug/cifar100?version=1' | jq .
+```
+
+`root_uri` values are stored as **absolute** paths. Unit tests use SQLite so CI does not require Docker. Helpers live in `models/db/` (`Dataset` table, repositories, `seed_default_datasets`, `normalize_uri`).
 
 ## MLflow tracking (foundation)
 

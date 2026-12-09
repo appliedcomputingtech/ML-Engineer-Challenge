@@ -19,6 +19,7 @@ _DEFAULT_CONNECT_TIMEOUT_S = 5
 ENV_DATABASE_URL = "DATABASE_URL"
 ENV_DATABASE_ENABLED = "DATABASE_ENABLED"
 ENV_CONFIG_PATH = "DATABASE_CONFIG_PATH"
+ENV_LOAD_DOTENV = "DATABASE_LOAD_DOTENV"
 
 
 @dataclass(frozen=True)
@@ -140,7 +141,10 @@ def load_database_settings(
     Raises:
         FileNotFoundError: When an explicit config path does not exist.
     """
-    _apply_dotenv(_repo_root() / ".env")
+    # Tests set DATABASE_LOAD_DOTENV=false so a developer ``.env`` cannot
+    # override isolated SQLite URLs after ``monkeypatch.delenv``.
+    if _parse_bool(os.environ.get(ENV_LOAD_DOTENV), default=True):
+        _apply_dotenv(_repo_root() / ".env")
 
     path, explicit = _resolve_config_path(config_path)
     if not path.exists():

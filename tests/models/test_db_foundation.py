@@ -22,6 +22,7 @@ from models.db.settings import (
     ENV_CONFIG_PATH,
     ENV_DATABASE_ENABLED,
     ENV_DATABASE_URL,
+    ENV_LOAD_DOTENV,
     default_config_path,
     load_database_settings,
 )
@@ -40,7 +41,9 @@ class _ProbeRow(SQLModel, table=True):
 
 
 @pytest.fixture(autouse=True)
-def _reset_engine() -> None:
+def _reset_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Ignore repo-root ``.env`` unless a test explicitly re-enables dotenv.
+    monkeypatch.setenv(ENV_LOAD_DOTENV, "false")
     reset_engine()
     yield
     reset_engine()
@@ -62,7 +65,8 @@ def test_normalize_uri_file_scheme(tmp_path: Path) -> None:
     target = (tmp_path / "weights.pt").resolve()
     target.write_bytes(b"x")
     got = normalize_uri(target.as_uri())
-    assert got == target.as_uri()
+    assert got == str(target)
+    assert Path(got).exists()
 
 
 def test_normalize_uri_keeps_non_file_scheme() -> None:
@@ -142,6 +146,7 @@ def test_dotenv_fills_unset_keys(
         f"{ENV_DATABASE_URL}=sqlite:///{tmp_path / 'from_dotenv.db'}\n"
         f"{ENV_DATABASE_ENABLED}=false\n"
     )
+    monkeypatch.setenv(ENV_LOAD_DOTENV, "true")
     monkeypatch.setenv(ENV_CONFIG_PATH, str(cfg))
     monkeypatch.delenv(ENV_DATABASE_URL, raising=False)
     monkeypatch.delenv(ENV_DATABASE_ENABLED, raising=False)
@@ -163,6 +168,7 @@ def test_dotenv_does_not_override_existing_env(
     (tmp_path / ".env").write_text(
         f"{ENV_DATABASE_URL}=sqlite:///{tmp_path / 'from_dotenv.db'}\n"
     )
+    monkeypatch.setenv(ENV_LOAD_DOTENV, "true")
     monkeypatch.setenv(ENV_CONFIG_PATH, str(cfg))
     monkeypatch.setenv(ENV_DATABASE_URL, f"sqlite:///{tmp_path / 'from_env.db'}")
     monkeypatch.delenv(ENV_DATABASE_ENABLED, raising=False)

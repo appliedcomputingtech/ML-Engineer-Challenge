@@ -1,6 +1,6 @@
 # ML Engineer Challenge
 
-.PHONY: download_all_datasets lint format docstrings tests check-all train optimize benchmarks validate ab_test drift regression db-up db-down db-init
+.PHONY: download_all_datasets lint format docstrings tests check-all train optimize benchmarks validate ab_test drift regression db-up db-down db-init dataset-seed dataset-list api-dev
 
 download_all_datasets: ## Create datasets/ (if needed) and download all datasets
 	mkdir -p datasets
@@ -57,6 +57,15 @@ db-down: ## Stop local Postgres
 
 db-init: ## Create catalog tables (requires DATABASE_URL / configs/database.yml)
 	uv run python -m models.db
+
+dataset-seed: ## Register CIFAR-100 + Tiny-ImageNet catalog defaults
+	uv run python -m models.dataset_cli seed
+
+dataset-list: ## List registered datasets
+	uv run python -m models.dataset_cli list
+
+api-dev: ## Run catalog API locally (uvicorn)
+	uv run uvicorn api.main:app --reload --host 0.0.0.0 --port 8000
 
 check-all: ## Run format, lint, docstrings, and tests
 	$(MAKE) format

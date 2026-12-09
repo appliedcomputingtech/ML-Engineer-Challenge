@@ -157,6 +157,9 @@ def init_db(
     Returns:
         Engine used for ``create_all``.
     """
+    # Import table modules so SQLModel metadata includes catalog models.
+    import models.db.tables  # noqa: F401
+
     eng = engine if engine is not None else get_engine(settings)
     metadata.create_all(eng)
     return eng
