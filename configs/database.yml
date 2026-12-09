@@ -1,0 +1,9 @@
+# Operational catalog (Postgres). Override with DATABASE_URL / DATABASE_ENABLED.
+# Compose default matches docker-compose.yml postgres service credentials.
+
+enabled: true
+url: postgresql+psycopg://mlops:mlops@localhost:5432/mlops
+pool_size: 5
+max_overflow: 10
+pool_pre_ping: true
+connect_timeout_s: 5

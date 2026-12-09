@@ -44,6 +44,7 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 │   ├── optimization/    # Export, quantize, benchmark, report helpers
 │   ├── validation/      # Release-gate metrics, gates, eval, pipeline
 │   ├── mlflow_tracking/ # MLflow settings, client, registry, lineage helpers
+│   ├── db/              # Postgres catalog settings, session, URI helpers
 │   ├── train.py         # Training CLI
 │   ├── optimize.py      # Optimize / export CLI
 │   ├── validate.py      # Validate / release-gate CLI
@@ -59,6 +60,7 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 ├── configs/regression/  # Performance regression YAMLs
 ├── configs/transforms/  # Albumentations train/val recipes
 ├── configs/mlflow.yml   # Local MLflow tracking + artifact store defaults
+├── configs/database.yml # Operational catalog (Postgres) defaults
 ├── benchmarks/          # Aggregated comparison reports (make benchmarks)
 ├── tests/               # Test suite
 ├── monitoring/          # Prometheus / Grafana configs
@@ -79,6 +81,9 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 | Command | Description |
 |---------|-------------|
 | `make download_all_datasets` | Create `datasets/` if needed and download all datasets |
+| `make db-up` | Start local Postgres via Docker Compose |
+| `make db-down` | Stop local Postgres |
+| `make db-init` | Create catalog tables (`python -m models.db`) |
 | `make tests` | Run the pytest suite with coverage for `models`, `monitoring`, and `api` |
 | `make train CONFIG=...` | Train from a YAML config (see Training) |
 | `make optimize CONFIG=...` | Export/quantize + per-artifact latency metrics |
@@ -255,6 +260,18 @@ make regression CONFIG=configs/regression/efficientnet_b0_tiny_imagenet.yml
 ```
 
 Baseline quality comes from the latest passing validate; the candidate is re-scored on the locked eval split. Latency/size come from each side’s optimize run. Any exceeded budget sets `regression_passed=0` and exits non-zero. Regression never moves registry aliases.
+
+## Operational catalog (Postgres)
+
+Postgres is the source of truth for datasets, model records, and predictions (catalog metadata and pointers only — not weight bytes). Defaults live in [`configs/database.yml`](configs/database.yml); override with `DATABASE_URL` / `DATABASE_ENABLED` (see [`.env.example`](.env.example)). A repo-root `.env` is loaded for unset keys so Compose and `make db-init` share credentials.
+
+```bash
+cp .env.example .env   # optional local overrides
+make db-up             # docker compose up -d --wait postgres
+make db-init           # create tables (no-op until catalog models land)
+```
+
+Unit tests use SQLite in-memory/file URLs so CI does not require Docker. Helpers live in `models/db/` (`load_database_settings`, `get_session`, `init_db`, `normalize_uri`).
 
 ## MLflow tracking (foundation)
 

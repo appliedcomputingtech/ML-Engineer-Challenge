@@ -1,6 +1,6 @@
 # ML Engineer Challenge
 
-.PHONY: download_all_datasets lint format docstrings tests check-all train optimize benchmarks validate ab_test drift regression
+.PHONY: download_all_datasets lint format docstrings tests check-all train optimize benchmarks validate ab_test drift regression db-up db-down db-init
 
 download_all_datasets: ## Create datasets/ (if needed) and download all datasets
 	mkdir -p datasets
@@ -48,6 +48,15 @@ drift: ## Drift detection vs validate reference (CONFIG=configs/drift/....yml)
 regression: ## Performance regression vs production_ready (CONFIG=configs/regression/....yml)
 	@if [ -z "$(CONFIG)" ]; then echo "Usage: make regression CONFIG=configs/regression/efficientnet_b0_tiny_imagenet.yml"; exit 1; fi
 	uv run python -m models.regression --config $(CONFIG)
+
+db-up: ## Start local Postgres (docker compose) and wait until healthy
+	docker compose up -d --wait postgres
+
+db-down: ## Stop local Postgres
+	docker compose stop postgres
+
+db-init: ## Create catalog tables (requires DATABASE_URL / configs/database.yml)
+	uv run python -m models.db
 
 check-all: ## Run format, lint, docstrings, and tests
 	$(MAKE) format
