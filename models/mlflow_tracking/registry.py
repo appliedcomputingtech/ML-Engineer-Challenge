@@ -13,7 +13,7 @@ from mlflow.exceptions import MlflowException
 from models.mlflow_tracking.client import get_client
 from models.mlflow_tracking.lineage import (
     ALIAS_CHALLENGER,
-    ALIAS_CHAMPION,
+    ALIAS_PRODUCTION_READY,
     CHECKPOINT_ARTIFACT_PATH,
     validate_alias,
 )
@@ -33,19 +33,6 @@ class RegisteredCheckpoint:
 
 def _client(settings: MlflowSettings | None) -> MlflowClient:
     return get_client(settings or load_mlflow_settings())
-
-
-def _is_alias_not_found(exc: MlflowException) -> bool:
-    """Return True when ``exc`` means a registry alias is missing.
-
-    Other ``MlflowException`` codes (e.g. store/DB failures) must not be
-    treated as a soft miss — callers that fall back to ``latest`` would
-    otherwise silently unpin from ``champion``.
-    """
-    if exc.error_code != "INVALID_PARAMETER_VALUE":
-        return False
-    message = str(exc).lower()
-    return "alias" in message and "not found" in message
 
 
 def ensure_registered_model(
@@ -117,10 +104,10 @@ def resolve_model_uri(
     Args:
         name: Registered model name.
         version: Explicit version number. Mutually exclusive with ``alias``.
-        alias: Registry alias (``champion`` / ``challenger``).
+        alias: Registry alias (``production_ready`` / ``challenger``).
 
     Returns:
-        URI like ``models:/name/1`` or ``models:/name/champion``.
+        URI like ``models:/name/1`` or ``models:/name/production_ready``.
 
     Raises:
         ValueError: If both or neither of version/alias are provided, or alias
@@ -179,29 +166,23 @@ def resolve_checkpoint_uri(
 ) -> str:
     """Resolve to a concrete ``models:/name/<version>`` URI.
 
-    When neither version nor alias is given, uses ``champion`` if present,
-    otherwise the latest version.
+    When neither version nor alias is given, uses the latest registered version.
+    Callers that want the approved pin must pass ``alias='production_ready'``
+    (or an equivalent ``models:/name/production_ready`` URI).
     """
-    client = _client(settings)
     if version is not None and alias is not None:
         raise ValueError("Provide only one of version or alias")
 
     if alias is not None:
         validate_alias(alias)
-        mv = client.get_model_version_by_alias(name, alias)
+        mv = _client(settings).get_model_version_by_alias(name, alias)
         return f"models:/{name}/{mv.version}"
 
     if version is not None:
         return f"models:/{name}/{version}"
 
-    try:
-        mv = client.get_model_version_by_alias(name, ALIAS_CHAMPION)
-        return f"models:/{name}/{mv.version}"
-    except MlflowException as exc:
-        if not _is_alias_not_found(exc):
-            raise
-        mv = latest_model_version(name, settings=settings)
-        return f"models:/{name}/{mv.version}"
+    mv = latest_model_version(name, settings=settings)
+    return f"models:/{name}/{mv.version}"
 
 
 def set_alias(
@@ -211,7 +192,7 @@ def set_alias(
     *,
     settings: MlflowSettings | None = None,
 ) -> str:
-    """Point ``alias`` (``champion`` / ``challenger``) at ``version``.
+    """Point ``alias`` (``production_ready`` / ``challenger``) at ``version``.
 
     Returns:
         The ``models:/name/alias`` URI.
@@ -291,7 +272,7 @@ def find_checkpoint_file(
 # Re-export alias constants for callers.
 __all__ = [
     "ALIAS_CHALLENGER",
-    "ALIAS_CHAMPION",
+    "ALIAS_PRODUCTION_READY",
     "RegisteredCheckpoint",
     "clear_alias",
     "download_model_artifacts",

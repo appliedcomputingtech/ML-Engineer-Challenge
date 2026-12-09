@@ -1,0 +1,25 @@
+# Release-gate validate for YOLOv8n (coco_sample-style data YAML).
+experiment:
+  name: yolov8n_validate
+  output_dir: models/artifacts/yolov8n/validate
+  device: auto
+
+model:
+  architecture: yolo
+  variant: yolov8n
+  mlflow_model_name: yolov8n_detection
+  # mlflow_model_uri: models:/yolov8n_detection/1
+
+artifacts: [pytorch]
+
+eval:
+  yolo_data_yaml: datasets/coco_sample/data.yaml
+  image_size: 640
+  batch_size: 8
+  num_workers: 2
+
+gates:
+  min_map50_95: 0.05
+  # max_map50_95_drop: 0.05
+
+promote_production_ready: true

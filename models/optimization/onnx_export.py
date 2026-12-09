@@ -31,12 +31,15 @@ def export_classifier_onnx(
     onnx_path.parent.mkdir(parents=True, exist_ok=True)
     # Use the torch.export-based ONNX exporter (default since PyTorch 2.9).
     # Prefer opset >= 18 (config default) to avoid version-conversion fallbacks.
+    # Dynamic batch so validate/calibrate loaders need not match export batch_size.
+    batch_dim = torch.export.Dim("batch", min=1)
     torch.onnx.export(
         backbone,
-        dummy,
+        (dummy,),
         str(onnx_path),
         input_names=["input"],
         output_names=["logits"],
         opset_version=opset,
+        dynamic_shapes=({0: batch_dim},),
     )
     return onnx_path

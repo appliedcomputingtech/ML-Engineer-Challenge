@@ -1,0 +1,44 @@
+# Release-gate validate for EfficientNet-B0 (Tiny ImageNet).
+#
+# Resolves a registered train checkpoint, re-scores on the locked eval split,
+# optionally scores ONNX exports from the linked optimize run, and sets the
+# production_ready alias when all gates pass.
+experiment:
+  name: efficientnet_b0_tiny_imagenet_validate
+  output_dir: models/artifacts/efficientnet_b0_tiny_imagenet/validate
+  device: auto
+
+model:
+  architecture: efficientnet
+  variant: efficientnet_b0
+  num_classes: 200
+  mlflow_model_name: efficientnet_b0_tiny_imagenet
+  # Name-only → latest. Pin a version/alias to re-score a specific checkpoint:
+  # mlflow_model_uri: models:/efficientnet_b0_tiny_imagenet/1
+  # mlflow_model_alias: production_ready
+
+artifacts: [pytorch, onnx, onnx_int8]
+
+eval:
+  dataset:
+    name: tiny_imagenet
+    root: datasets/tiny-imagenet-200/tiny-imagenet-200
+    split: val
+  transforms_recipe: imagenet_classify
+  image_size: 224
+  batch_size: 64
+  num_workers: 4
+
+gates:
+  min_top1: 0.20
+  min_top5: 0.40
+  min_macro_f1: 0.10
+  max_log_loss: 5.0
+  max_ece: 0.35
+  min_min_per_class_recall: 0.0
+  max_top1_drop: 0.05
+  # Optional efficiency gates (from linked optimize metrics):
+  # max_latency_ms_cpu: 50.0
+  # max_size_mb: 30.0
+
+promote_production_ready: true

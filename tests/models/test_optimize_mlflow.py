@@ -42,7 +42,7 @@ def registered_eff_checkpoint(tmp_path: Path, mlflow_env: Path) -> tuple[str, Pa
 
 def test_parse_models_uri():
     assert parse_models_uri("models:/demo/3") == ("demo", "3", None)
-    assert parse_models_uri("models:/demo/champion") == ("demo", None, "champion")
+    assert parse_models_uri("models:/demo/production_ready") == ("demo", None, "production_ready")
     with pytest.raises(ValueError, match="Unsupported model URI"):
         parse_models_uri("runs:/abc/checkpoints")
 

@@ -10,7 +10,7 @@ from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 from PIL import Image
 
-from models.mlflow_tracking.lineage import ALIAS_CHAMPION, STAGE_TRAIN
+from models.mlflow_tracking.lineage import ALIAS_PRODUCTION_READY, STAGE_TRAIN
 from models.train import main
 from models.training.config import load_train_config
 
@@ -128,7 +128,7 @@ def train_mlflow_paths(tmp_path: Path, mlflow_env: Path):
     return config_path, output_dir, mlflow_env
 
 
-def test_train_cli_registers_model_without_champion(train_mlflow_paths):
+def test_train_cli_registers_model_without_production_ready(train_mlflow_paths):
     config_path, output_dir, _ = train_mlflow_paths
     assert main(["--config", str(config_path)]) == 0
     assert (output_dir / "best.pt").exists()
@@ -142,7 +142,7 @@ def test_train_cli_registers_model_without_champion(train_mlflow_paths):
     assert "top1" in run.data.metrics or "val_accuracy" in run.data.metrics
 
     with pytest.raises(MlflowException):
-        client.get_model_version_by_alias("mlflow_smoke", ALIAS_CHAMPION)
+        client.get_model_version_by_alias("mlflow_smoke", ALIAS_PRODUCTION_READY)
 
 
 def test_load_train_config_rejects_disabled_mlflow(tmp_path: Path):

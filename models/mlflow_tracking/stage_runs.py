@@ -25,6 +25,7 @@ from models.mlflow_tracking.lineage import (
     MODEL_TYPE_DETECTION,
     STAGE_OPTIMIZE,
     STAGE_TRAIN,
+    STAGE_VALIDATE,
     lineage_tags,
 )
 from models.mlflow_tracking.registry import register_checkpoint
@@ -79,7 +80,7 @@ def log_and_register_train(
 ) -> TrainTrackingResult:
     """Log a train run, upload artifacts, and register the checkpoint.
 
-    Does **not** set the ``champion`` alias. Tracking is always required.
+    Does **not** set the ``production_ready`` alias. Tracking is always required.
 
     Args:
         spec: Train run metadata, metrics, and artifact paths.
@@ -235,7 +236,7 @@ def log_optimize_run(
 ) -> OptimizeTrackingResult:
     """Log an optimize run with export artifacts and latency/size metrics.
 
-    Does **not** register a new model version or set ``champion``.
+    Does **not** register a new model version or set ``production_ready``.
     Tracking is always required.
     """
     if spec.model_type not in {
@@ -275,3 +276,86 @@ def log_optimize_run(
                 log_artifacts(local, artifact_path=artifact_subdir)
 
     return OptimizeTrackingResult(run_id=run_id)
+
+
+@dataclass(frozen=True)
+class ValidateTrackingResult:
+    """Identifiers produced by a successful validate logging pass."""
+
+    run_id: str
+    validation_passed: bool
+
+
+@dataclass(frozen=True)
+class ValidateRunSpec:
+    """Inputs for ``log_validate_run``."""
+
+    experiment_name: str
+    model_type: str
+    architecture: str
+    variant: str
+    params: Mapping[str, Any]
+    metrics: Mapping[str, float | int]
+    artifacts: Sequence[tuple[str | Path, str | None]] = ()
+    source_run_id: str | None = None
+    config_path: str | Path | None = None
+    candidate_model_uri: str | None = None
+    dataset_name: str | None = None
+    dataset_root: str | None = None
+    dataset_split: str | None = None
+    validation_passed: bool = False
+
+
+def log_validate_run(
+    spec: ValidateRunSpec,
+    *,
+    settings: MlflowSettings | None = None,
+) -> ValidateTrackingResult:
+    """Log a validate release-gate run.
+
+    Does **not** set ``production_ready`` — the pipeline calls ``set_alias``
+    after a passing gate when promotion is enabled.
+    """
+    if spec.model_type not in {
+        MODEL_TYPE_CLASSIFICATION,
+        MODEL_TYPE_DETECTION,
+    }:
+        raise ValueError(f"Unsupported model_type {spec.model_type!r}")
+
+    configure_mlflow(settings)
+    tags = lineage_tags(
+        stage=STAGE_VALIDATE,
+        model_type=spec.model_type,
+        architecture=spec.architecture,
+        variant=spec.variant,
+        source_run_id=spec.source_run_id,
+        config_path=str(spec.config_path) if spec.config_path else None,
+        candidate_model_uri=spec.candidate_model_uri,
+        dataset_name=spec.dataset_name,
+        dataset_root=spec.dataset_root,
+        dataset_split=spec.dataset_split,
+    )
+
+    metrics = dict(spec.metrics)
+    metrics["validation_passed"] = int(bool(spec.validation_passed))
+
+    with start_run(
+        run_name=f"{spec.experiment_name}_validate",
+        tags=tags,
+        params=spec.params,
+    ) as run:
+        run_id = run.info.run_id
+        if metrics:
+            log_metrics(metrics)
+
+        for path, artifact_subdir in spec.artifacts:
+            local = Path(path)
+            if local.is_file():
+                log_artifact(local, artifact_path=artifact_subdir)
+            elif local.is_dir():
+                log_artifacts(local, artifact_path=artifact_subdir)
+
+    return ValidateTrackingResult(
+        run_id=run_id,
+        validation_passed=bool(spec.validation_passed),
+    )

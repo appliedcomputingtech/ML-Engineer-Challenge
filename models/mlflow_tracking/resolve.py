@@ -14,7 +14,7 @@ from models.mlflow_tracking.registry import (
 )
 from models.mlflow_tracking.settings import MlflowSettings
 
-_MODELS_URI_RE = re.compile(r"^models:/([^/]+)/(?:([0-9]+)|(champion|challenger))$")
+_MODELS_URI_RE = re.compile(r"^models:/([^/]+)/(?:([0-9]+)|(production_ready|challenger))$")
 
 
 @dataclass(frozen=True)
@@ -40,7 +40,7 @@ def parse_models_uri(model_uri: str) -> tuple[str, str | None, str | None]:
         raise ValueError(
             f"Unsupported model URI {model_uri!r}. "
             "Expected models:/<name>/<version> or models:/<name>/<alias> "
-            "with alias champion|challenger."
+            "with alias production_ready|challenger."
         )
     name, version, alias = match.group(1), match.group(2), match.group(3)
     return name, version, alias

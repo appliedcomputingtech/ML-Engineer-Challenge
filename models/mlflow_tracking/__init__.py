@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from models.mlflow_tracking.lineage import (
     ALIAS_CHALLENGER,
-    ALIAS_CHAMPION,
+    ALIAS_PRODUCTION_READY,
     ALLOWED_ALIASES,
     ALLOWED_STAGES,
     CHECKPOINT_ARTIFACT_PATH,
@@ -26,7 +26,7 @@ from models.mlflow_tracking.settings import MlflowSettings, load_mlflow_settings
 
 __all__ = [
     "ALIAS_CHALLENGER",
-    "ALIAS_CHAMPION",
+    "ALIAS_PRODUCTION_READY",
     "ALLOWED_ALIASES",
     "ALLOWED_STAGES",
     "CHECKPOINT_ARTIFACT_PATH",
@@ -39,11 +39,14 @@ __all__ = [
     "STAGE_VALIDATE",
     "RunSummary",
     "TrainTrackingResult",
+    "ValidateRunSpec",
+    "ValidateTrackingResult",
     "configure_mlflow",
     "lineage_tags",
     "load_mlflow_settings",
     "log_and_register_train",
     "log_optimize_run",
+    "log_validate_run",
     "register_checkpoint",
     "resolve_checkpoint_uri",
     "resolve_model_uri",
@@ -69,7 +72,10 @@ def __getattr__(name: str):
     if name in {
         "log_and_register_train",
         "log_optimize_run",
+        "log_validate_run",
         "TrainTrackingResult",
+        "ValidateTrackingResult",
+        "ValidateRunSpec",
     }:
         from models.mlflow_tracking import stage_runs as stage
 

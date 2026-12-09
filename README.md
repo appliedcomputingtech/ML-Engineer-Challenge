@@ -42,12 +42,15 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 │   ├── data/            # Datasets + transforms
 │   ├── training/        # Trainers + train configs
 │   ├── optimization/    # Export, quantize, benchmark, report helpers
+│   ├── validation/      # Release-gate metrics, gates, eval, pipeline
 │   ├── mlflow_tracking/ # MLflow settings, client, registry, lineage helpers
 │   ├── train.py         # Training CLI
 │   ├── optimize.py      # Optimize / export CLI
+│   ├── validate.py      # Validate / release-gate CLI
 │   └── benchmarks_report.py  # Aggregate export metrics
 ├── configs/train/       # Classification / detection train YAMLs
 ├── configs/optimize/    # Export / quantization YAMLs
+├── configs/validate/    # Release-gate validate YAMLs
 ├── configs/transforms/  # Albumentations train/val recipes
 ├── configs/mlflow.yml   # Local MLflow tracking + artifact store defaults
 ├── benchmarks/          # Aggregated comparison reports (make benchmarks)
@@ -74,6 +77,7 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 | `make train CONFIG=...` | Train from a YAML config (see Training) |
 | `make optimize CONFIG=...` | Export/quantize + per-artifact latency metrics |
 | `make benchmarks` | Aggregate MLflow optimize metrics into `benchmarks/` |
+| `make validate CONFIG=...` | Release-gate validate; set `production_ready` on pass |
 | `make format` | Format code with ruff |
 | `make lint` | Run ruff + docstring coverage checks |
 | `make docstrings` | Check docstring coverage (interrogate) |
@@ -104,7 +108,7 @@ uv run python -m models.train --config configs/train/resnet50_cifar100.yml
 
 Configs load as `ClassifyTrainConfig` (`resnet` / `efficientnet`) with freeze policy, datasets, Albumentations recipes, and optimizer/scheduler/AMP/grad-clip knobs. Each run copies the train config (and transform recipe) into `output_dir` and writes checkpoints plus `metrics.json`.
 
-After a successful train, the CLI also logs an MLflow run (`stage=train`), uploads config/metrics/`best.pt`, and registers a model version named after `experiment.name`. It prints `mlflow_run_id` and `models:/<name>/<version>`. Training does **not** set the `champion` alias. Tracking is always on (`mlflow.enabled: false` is rejected).
+After a successful train, the CLI also logs an MLflow run (`stage=train`), uploads config/metrics/`best.pt`, and registers a model version named after `experiment.name`. It prints `mlflow_run_id` and `models:/<name>/<version>`. Training does **not** set the `production_ready` alias. Tracking is always on (`mlflow.enabled: false` is rejected).
 
 YOLO is available via `YoloModel` for inference on COCO sample images. Optional detection *training* is supported by `DetectTrainConfig` / `train_yolo` if you supply your own Ultralytics data YAML (`data.yolo_data_yaml`) with labels.
 
@@ -200,6 +204,19 @@ The report reads only MLflow runs tagged `stage=optimize` (via `search_runs_by_s
 - `benchmarks/comparison.md` — Markdown table + fastest/smallest highlights
 - `benchmarks/comparison.csv` — spreadsheet-friendly export
 
+### Validate (release gate)
+
+Re-score a registered checkpoint on a locked eval split and apply config gates:
+
+```bash
+make validate CONFIG=configs/validate/efficientnet_b0_tiny_imagenet.yml
+# Or:
+uv run python -m models.validate --config configs/validate/efficientnet_b0_tiny_imagenet.yml \
+  --model-uri models:/efficientnet_b0_tiny_imagenet/1
+```
+
+Validate always re-infers (never copies train metrics). Optional `artifacts: [pytorch, onnx, …]` also scores exports from the linked optimize run and checks `top1_drop`. On pass it logs `validation_passed=1` and sets `production_ready`; on failure the CLI exits non-zero and leaves the alias alone.
+
 ## MLflow tracking (foundation)
 
 Experiment lineage uses [MLflow](https://mlflow.org/) Tracking + Model Registry. YAML under `configs/train/` and `configs/optimize/` remains the authoring interface for job knobs; MLflow owns run metadata, artifact URIs, and registered model versions/aliases.
@@ -210,9 +227,9 @@ Defaults live in [`configs/mlflow.yml`](configs/mlflow.yml):
 - Artifact root: `models/mlflow/artifacts`
 - Experiment name: `appliedcomputing-ml`
 
-Override with `MLFLOW_TRACKING_URI`, `MLFLOW_ARTIFACT_ROOT`, `MLFLOW_EXPERIMENT_NAME`, or `MLFLOW_CONFIG_PATH`. Helpers live in `models/mlflow_tracking/` (`configure_mlflow`, `start_run`, `register_checkpoint`, `resolve_model_uri`, `set_alias`). Registry aliases used by later pipelines: `champion` (release pin), `challenger` (A/B candidate). Train/optimize must not set `champion`; only a passing validate (or A/B promote) will.
+Override with `MLFLOW_TRACKING_URI`, `MLFLOW_ARTIFACT_ROOT`, `MLFLOW_EXPERIMENT_NAME`, or `MLFLOW_CONFIG_PATH`. Helpers live in `models/mlflow_tracking/` (`configure_mlflow`, `start_run`, `register_checkpoint`, `resolve_model_uri`, `set_alias`). Registry aliases: `production_ready` (approved pin per model name), `challenger` (A/B candidate). Train/optimize must not set `production_ready`; only a passing validate (or A/B promote) will. Validate also logs `validation_passed` (`1`/`0`) on the run.
 
-`models/mlflow/` is gitignored. Train always logs/registers via `models.mlflow_tracking.stage_runs`; optimize always resolves a registry model and logs a `stage=optimize` run.
+`models/mlflow/` is gitignored. Train always logs/registers via `models.mlflow_tracking.stage_runs`; optimize always resolves a registry model and logs a `stage=optimize` run; validate re-scores on a locked eval set (`make validate CONFIG=...`).
 
 ## Development notes
 

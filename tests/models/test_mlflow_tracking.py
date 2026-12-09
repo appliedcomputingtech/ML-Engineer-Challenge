@@ -19,7 +19,7 @@ from models.mlflow_tracking.client import (
     start_run,
 )
 from models.mlflow_tracking.lineage import (
-    ALIAS_CHAMPION,
+    ALIAS_PRODUCTION_READY,
     CHECKPOINT_ARTIFACT_PATH,
     STAGE_TRAIN,
     lineage_tags,
@@ -49,7 +49,7 @@ def test_validate_stage_and_alias():
     assert validate_stage(STAGE_TRAIN) == "train"
     with pytest.raises(ValueError, match="Unknown stage"):
         validate_stage("nope")
-    assert validate_alias(ALIAS_CHAMPION) == "champion"
+    assert validate_alias(ALIAS_PRODUCTION_READY) == "production_ready"
     with pytest.raises(ValueError, match="Unknown alias"):
         validate_alias("production")
 
@@ -146,25 +146,29 @@ def test_configure_register_alias_and_download(mlflow_env: Path, tmp_path: Path)
     uri = resolve_model_uri("demo_resnet", version=1)
     assert uri == "models:/demo_resnet/1"
     with pytest.raises(ValueError, match="only one"):
-        resolve_model_uri("demo_resnet", version=1, alias="champion")
+        resolve_model_uri("demo_resnet", version=1, alias="production_ready")
 
-    # No champion yet → resolve_checkpoint_uri falls back to latest.
+    # Name-only resolve always uses latest (not production_ready).
     resolved = resolve_checkpoint_uri("demo_resnet", settings=settings)
     assert resolved == "models:/demo_resnet/1"
 
     alias_uri = set_alias(
         "demo_resnet",
-        ALIAS_CHAMPION,
+        ALIAS_PRODUCTION_READY,
         registered.version,
         settings=settings,
     )
-    assert alias_uri == "models:/demo_resnet/champion"
-    mv = get_model_version("demo_resnet", alias=ALIAS_CHAMPION, settings=settings)
+    assert alias_uri == "models:/demo_resnet/production_ready"
+    mv = get_model_version("demo_resnet", alias=ALIAS_PRODUCTION_READY, settings=settings)
     assert str(mv.version) == "1"
     assert str(latest_model_version("demo_resnet", settings=settings).version) == "1"
 
     after_alias = resolve_checkpoint_uri("demo_resnet", settings=settings)
     assert after_alias == "models:/demo_resnet/1"
+    pinned = resolve_checkpoint_uri(
+        "demo_resnet", alias=ALIAS_PRODUCTION_READY, settings=settings
+    )
+    assert pinned == "models:/demo_resnet/1"
 
     download_root = tmp_path / "download"
     local = download_model_artifacts(
@@ -175,10 +179,45 @@ def test_configure_register_alias_and_download(mlflow_env: Path, tmp_path: Path)
     assert found.read_bytes() == b"checkpoint-bytes"
 
 
-def test_resolve_checkpoint_uri_rethrows_non_alias_errors(
+def test_resolve_checkpoint_uri_name_only_prefers_latest_over_alias(
+    mlflow_env: Path, tmp_path: Path
+):
+    """Name-only must not stick on production_ready after a newer train."""
+    settings = configure_mlflow()
+    ensure_registered_model("demo_resnet", settings=settings)
+
+    ckpt1 = tmp_path / "best.pt"
+    ckpt1.write_bytes(b"v1")
+    with start_run(run_name="v1") as run:
+        log_artifact(ckpt1, artifact_path=CHECKPOINT_ARTIFACT_PATH)
+        run_id_1 = run.info.run_id
+    v1 = register_checkpoint(name="demo_resnet", run_id=run_id_1, settings=settings)
+    set_alias(
+        "demo_resnet",
+        ALIAS_PRODUCTION_READY,
+        v1.version,
+        settings=settings,
+    )
+
+    ckpt2 = tmp_path / "best2.pt"
+    ckpt2.write_bytes(b"v2")
+    with start_run(run_name="v2") as run:
+        log_artifact(ckpt2, artifact_path=CHECKPOINT_ARTIFACT_PATH)
+        run_id_2 = run.info.run_id
+    v2 = register_checkpoint(name="demo_resnet", run_id=run_id_2, settings=settings)
+
+    assert resolve_checkpoint_uri("demo_resnet", settings=settings) == (
+        f"models:/demo_resnet/{v2.version}"
+    )
+    assert resolve_checkpoint_uri(
+        "demo_resnet", alias=ALIAS_PRODUCTION_READY, settings=settings
+    ) == f"models:/demo_resnet/{v1.version}"
+
+
+def test_resolve_checkpoint_uri_alias_errors_propagate(
     mlflow_env: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """Transient registry failures must not fall back to latest."""
+    """Explicit alias lookups must surface registry failures."""
     settings = configure_mlflow()
     client = MagicMock()
     client.get_model_version_by_alias.side_effect = MlflowException(
@@ -188,30 +227,12 @@ def test_resolve_checkpoint_uri_rethrows_non_alias_errors(
     monkeypatch.setattr(registry_mod, "_client", lambda _settings: client)
 
     with pytest.raises(MlflowException, match="backend unavailable"):
-        resolve_checkpoint_uri("demo_resnet", settings=settings)
+        resolve_checkpoint_uri(
+            "demo_resnet", alias=ALIAS_PRODUCTION_READY, settings=settings
+        )
     client.get_model_version_by_alias.assert_called_once_with(
-        "demo_resnet", ALIAS_CHAMPION
+        "demo_resnet", ALIAS_PRODUCTION_READY
     )
-
-
-def test_resolve_checkpoint_uri_falls_back_only_on_missing_alias(
-    mlflow_env: Path, monkeypatch: pytest.MonkeyPatch
-):
-    settings = configure_mlflow()
-    client = MagicMock()
-    client.get_model_version_by_alias.side_effect = MlflowException(
-        "Registered model alias champion not found.",
-        error_code=pb.INVALID_PARAMETER_VALUE,
-    )
-    latest = MagicMock()
-    latest.version = "7"
-    monkeypatch.setattr(registry_mod, "_client", lambda _settings: client)
-    monkeypatch.setattr(
-        registry_mod, "latest_model_version", lambda name, settings=None: latest
-    )
-
-    resolved = resolve_checkpoint_uri("demo_resnet", settings=settings)
-    assert resolved == "models:/demo_resnet/7"
 
 
 def test_download_model_artifacts_passes_settings_uris(

@@ -14,8 +14,8 @@ model:
   num_classes: 200
   weights_path: null
   mlflow_model_name: efficientnet_b0_tiny_imagenet
-  # Prefer champion when set by validate/promote; else latest registered version.
-  # mlflow_model_alias: champion
+  # Name-only resolves to the latest registered version. Pin explicitly if needed:
+  # mlflow_model_alias: production_ready
   # mlflow_model_version: "1"
 
 export:

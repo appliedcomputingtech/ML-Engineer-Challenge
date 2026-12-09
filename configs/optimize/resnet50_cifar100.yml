@@ -10,7 +10,7 @@ model:
   num_classes: 100
   weights_path: null
   mlflow_model_name: resnet50_cifar100_head_only
-  # mlflow_model_alias: champion
+  # mlflow_model_alias: production_ready
   # mlflow_model_version: "1"
 
 export:

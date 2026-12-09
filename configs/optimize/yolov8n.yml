@@ -9,7 +9,7 @@ model:
   variant: yolov8n
   weights_path: null
   mlflow_model_name: yolov8n_detection
-  # mlflow_model_alias: champion
+  # mlflow_model_alias: production_ready
   # mlflow_model_version: "1"
 
 export:
