@@ -204,8 +204,7 @@ def _parse_mlflow_model_fields(model_raw: dict[str, Any]) -> dict[str, str | Non
         )
     if version_s and alias_s:
         raise ValueError(
-            "Provide only one of model.mlflow_model_version "
-            "or model.mlflow_model_alias"
+            "Provide only one of model.mlflow_model_version or model.mlflow_model_alias"
         )
     if (version_s or alias_s) and not name_s and not uri_s:
         raise ValueError(
