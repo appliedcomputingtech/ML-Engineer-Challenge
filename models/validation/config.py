@@ -104,6 +104,13 @@ def _require_mapping(raw: Any, label: str) -> dict[str, Any]:
     return raw
 
 
+def _int_with_default(raw: Any, default: int) -> int:
+    """Parse an int, preserving ``0`` (unlike ``raw or default``)."""
+    if raw is None:
+        return default
+    return int(raw)
+
+
 def _parse_dataset_spec(raw: Any, role: str) -> DatasetSpec:
     data = _require_mapping(raw, f"eval.dataset ({role})")
     name = str(data.get("name") or "").strip()
@@ -197,7 +204,7 @@ def _parse_eval(raw: Any, *, detection: bool) -> ValidateEvalConfig:
             transforms_recipe=str(data.get("transforms_recipe") or "imagenet_classify"),
             image_size=int(data.get("image_size") or 640),
             batch_size=int(data.get("batch_size") or 16),
-            num_workers=int(data.get("num_workers") or 4),
+            num_workers=_int_with_default(data.get("num_workers"), 4),
             max_batches=int(max_batches) if max_batches is not None else None,
             yolo_data_yaml=str(yolo_yaml),
         )
@@ -211,7 +218,7 @@ def _parse_eval(raw: Any, *, detection: bool) -> ValidateEvalConfig:
         transforms_recipe=recipe,
         image_size=int(data.get("image_size") or 224),
         batch_size=int(data.get("batch_size") or 64),
-        num_workers=int(data.get("num_workers") or 4),
+        num_workers=_int_with_default(data.get("num_workers"), 4),
         max_batches=int(max_batches) if max_batches is not None else None,
         yolo_data_yaml=None,
     )

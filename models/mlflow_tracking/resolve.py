@@ -14,7 +14,9 @@ from models.mlflow_tracking.registry import (
 )
 from models.mlflow_tracking.settings import MlflowSettings
 
-_MODELS_URI_RE = re.compile(r"^models:/([^/]+)/(?:([0-9]+)|(production_ready|challenger))$")
+_MODELS_URI_RE = re.compile(
+    r"^models:/([^/]+)/(?:([0-9]+)|(production_ready|challenger))$"
+)
 
 
 @dataclass(frozen=True)

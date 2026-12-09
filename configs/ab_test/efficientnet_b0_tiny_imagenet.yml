@@ -1,0 +1,36 @@
+# Offline A/B: production_ready (baseline) vs challenger (candidate).
+experiment:
+  name: efficientnet_b0_tiny_imagenet_ab
+  output_dir: models/artifacts/efficientnet_b0_tiny_imagenet/ab_test
+  device: auto
+
+model:
+  architecture: efficientnet
+  variant: efficientnet_b0
+  num_classes: 200
+  mlflow_model_name: efficientnet_b0_tiny_imagenet
+
+baseline:
+  mlflow_model_alias: production_ready
+
+candidate:
+  mlflow_model_alias: challenger
+
+eval:
+  dataset:
+    name: tiny_imagenet
+    root: datasets/tiny-imagenet-200/tiny-imagenet-200
+    split: val
+  transforms_recipe: imagenet_classify
+  image_size: 224
+  batch_size: 64
+  num_workers: 4
+
+gates:
+  min_top1: 0.20
+  min_macro_f1: 0.10
+  max_ece: 0.35
+
+alpha: 0.05
+bootstrap_resamples: 500
+promote: false

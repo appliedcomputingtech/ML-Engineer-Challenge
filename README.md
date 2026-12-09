@@ -47,10 +47,12 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 │   ├── train.py         # Training CLI
 │   ├── optimize.py      # Optimize / export CLI
 │   ├── validate.py      # Validate / release-gate CLI
+│   ├── ab_test.py       # Offline A/B test CLI
 │   └── benchmarks_report.py  # Aggregate export metrics
 ├── configs/train/       # Classification / detection train YAMLs
 ├── configs/optimize/    # Export / quantization YAMLs
 ├── configs/validate/    # Release-gate validate YAMLs
+├── configs/ab_test/     # Offline A/B comparison YAMLs
 ├── configs/transforms/  # Albumentations train/val recipes
 ├── configs/mlflow.yml   # Local MLflow tracking + artifact store defaults
 ├── benchmarks/          # Aggregated comparison reports (make benchmarks)
@@ -78,6 +80,7 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 | `make optimize CONFIG=...` | Export/quantize + per-artifact latency metrics |
 | `make benchmarks` | Aggregate MLflow optimize metrics into `benchmarks/` |
 | `make validate CONFIG=...` | Release-gate validate; set `production_ready` on pass |
+| `make ab_test CONFIG=...` | Offline A/B (`production_ready` vs `challenger`); optional promote |
 | `make format` | Format code with ruff |
 | `make lint` | Run ruff + docstring coverage checks |
 | `make docstrings` | Check docstring coverage (interrogate) |
@@ -216,6 +219,16 @@ uv run python -m models.validate --config configs/validate/efficientnet_b0_tiny_
 ```
 
 Validate always re-infers (never copies train metrics). Optional `artifacts: [pytorch, onnx, …]` also scores exports from the linked optimize run and checks `top1_drop`. On pass it logs `validation_passed=1` and sets `production_ready`; on failure the CLI exits non-zero and leaves the alias alone.
+
+### A/B test
+
+Compare two registry checkpoints on the same locked eval set:
+
+```bash
+make ab_test CONFIG=configs/ab_test/efficientnet_b0_tiny_imagenet.yml
+```
+
+Baseline defaults to `production_ready`, candidate to `challenger`. Classification uses McNemar on per-example top-1 correctness plus a bootstrap CI for macro-F1. The challenger wins only if quality gates pass, the primary metric improves, and `pvalue < alpha`. Set `promote: true` to move `production_ready` to the challenger (and clear `challenger`) when that rule passes.
 
 ## MLflow tracking (foundation)
 

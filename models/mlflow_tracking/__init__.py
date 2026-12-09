@@ -44,6 +44,7 @@ __all__ = [
     "configure_mlflow",
     "lineage_tags",
     "load_mlflow_settings",
+    "log_ab_test_run",
     "log_and_register_train",
     "log_optimize_run",
     "log_validate_run",
@@ -70,9 +71,12 @@ def __getattr__(name: str):
 
         return start_run
     if name in {
+        "log_ab_test_run",
         "log_and_register_train",
         "log_optimize_run",
         "log_validate_run",
+        "ABTestRunSpec",
+        "ABTestTrackingResult",
         "TrainTrackingResult",
         "ValidateTrackingResult",
         "ValidateRunSpec",

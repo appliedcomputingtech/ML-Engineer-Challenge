@@ -23,6 +23,7 @@ from models.mlflow_tracking.lineage import (
     CHECKPOINT_ARTIFACT_PATH,
     MODEL_TYPE_CLASSIFICATION,
     MODEL_TYPE_DETECTION,
+    STAGE_AB_TEST,
     STAGE_OPTIMIZE,
     STAGE_TRAIN,
     STAGE_VALIDATE,
@@ -358,4 +359,87 @@ def log_validate_run(
     return ValidateTrackingResult(
         run_id=run_id,
         validation_passed=bool(spec.validation_passed),
+    )
+
+
+@dataclass(frozen=True)
+class ABTestTrackingResult:
+    """Identifiers produced by a successful A/B logging pass."""
+
+    run_id: str
+    challenger_wins: bool
+
+
+@dataclass(frozen=True)
+class ABTestRunSpec:
+    """Inputs for ``log_ab_test_run``."""
+
+    experiment_name: str
+    model_type: str
+    architecture: str
+    variant: str
+    params: Mapping[str, Any]
+    metrics: Mapping[str, float | int]
+    artifacts: Sequence[tuple[str | Path, str | None]] = ()
+    config_path: str | Path | None = None
+    baseline_model_uri: str | None = None
+    candidate_model_uri: str | None = None
+    dataset_name: str | None = None
+    dataset_root: str | None = None
+    dataset_split: str | None = None
+    challenger_wins: bool = False
+
+
+def log_ab_test_run(
+    spec: ABTestRunSpec,
+    *,
+    settings: MlflowSettings | None = None,
+) -> ABTestTrackingResult:
+    """Log an A/B comparison run.
+
+    Does **not** set ``production_ready`` — the pipeline promotes only when
+    ``promote: true`` and the locked winner rule passes.
+    """
+    if spec.model_type not in {
+        MODEL_TYPE_CLASSIFICATION,
+        MODEL_TYPE_DETECTION,
+    }:
+        raise ValueError(f"Unsupported model_type {spec.model_type!r}")
+
+    configure_mlflow(settings)
+    tags = lineage_tags(
+        stage=STAGE_AB_TEST,
+        model_type=spec.model_type,
+        architecture=spec.architecture,
+        variant=spec.variant,
+        config_path=str(spec.config_path) if spec.config_path else None,
+        baseline_model_uri=spec.baseline_model_uri,
+        candidate_model_uri=spec.candidate_model_uri,
+        dataset_name=spec.dataset_name,
+        dataset_root=spec.dataset_root,
+        dataset_split=spec.dataset_split,
+    )
+
+    metrics = dict(spec.metrics)
+    metrics["challenger_wins"] = int(bool(spec.challenger_wins))
+
+    with start_run(
+        run_name=f"{spec.experiment_name}_ab_test",
+        tags=tags,
+        params=spec.params,
+    ) as run:
+        run_id = run.info.run_id
+        if metrics:
+            log_metrics(metrics)
+
+        for path, artifact_subdir in spec.artifacts:
+            local = Path(path)
+            if local.is_file():
+                log_artifact(local, artifact_path=artifact_subdir)
+            elif local.is_dir():
+                log_artifacts(local, artifact_path=artifact_subdir)
+
+    return ABTestTrackingResult(
+        run_id=run_id,
+        challenger_wins=bool(spec.challenger_wins),
     )

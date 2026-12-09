@@ -184,9 +184,7 @@ def compute_classification_metrics(
         top5 = top1
 
     macro_precision = float(
-        precision_score(
-            y_true, pred, labels=labels, average="macro", zero_division=0
-        )
+        precision_score(y_true, pred, labels=labels, average="macro", zero_division=0)
     )
     macro_recall = float(
         recall_score(y_true, pred, labels=labels, average="macro", zero_division=0)
@@ -206,9 +204,7 @@ def compute_classification_metrics(
         zero_division=0,
     )
     present = support_c > 0
-    min_per_class_recall = (
-        float(recall_c[present].min()) if np.any(present) else 0.0
-    )
+    min_per_class_recall = float(recall_c[present].min()) if np.any(present) else 0.0
 
     # sklearn log_loss expects a full label set when probs have C columns.
     nll = float(log_loss(y_true, probs, labels=labels))

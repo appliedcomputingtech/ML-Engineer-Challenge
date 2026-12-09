@@ -36,9 +36,7 @@ ALLOWED_STAGES: frozenset[str] = frozenset(
 
 ALIAS_PRODUCTION_READY = "production_ready"
 ALIAS_CHALLENGER = "challenger"
-ALLOWED_ALIASES: frozenset[str] = frozenset(
-    {ALIAS_PRODUCTION_READY, ALIAS_CHALLENGER}
-)
+ALLOWED_ALIASES: frozenset[str] = frozenset({ALIAS_PRODUCTION_READY, ALIAS_CHALLENGER})
 
 MODEL_TYPE_CLASSIFICATION = "classification"
 MODEL_TYPE_DETECTION = "object_detection"

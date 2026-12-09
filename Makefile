@@ -1,6 +1,6 @@
 # ML Engineer Challenge
 
-.PHONY: download_all_datasets lint format docstrings tests check-all train optimize benchmarks validate
+.PHONY: download_all_datasets lint format docstrings tests check-all train optimize benchmarks validate ab_test
 
 download_all_datasets: ## Create datasets/ (if needed) and download all datasets
 	mkdir -p datasets
@@ -20,7 +20,7 @@ tests: ## Run the pytest suite with coverage
 	# Prefer ``coverage run`` over pytest-cov: the pytest-cov plugin can abort
 	# with current torch/triton builds. Measure first-party packages only.
 	uv run coverage run -m pytest tests/ -v
-	uv run coverage report --include='models/*,monitoring/*,api/*' --show-missing
+	uv run coverage report --include='models/*,monitoring/*,api/*' --show-missing --fail-under=90
 
 train: ## Train from a YAML config (CONFIG=configs/train/....yml)
 	@if [ -z "$(CONFIG)" ]; then echo "Usage: make train CONFIG=configs/train/resnet50_cifar100.yml"; exit 1; fi
@@ -36,6 +36,10 @@ benchmarks: ## Aggregate MLflow optimize metrics into benchmarks/ comparison rep
 validate: ## Release-gate validate from a YAML config (CONFIG=configs/validate/....yml)
 	@if [ -z "$(CONFIG)" ]; then echo "Usage: make validate CONFIG=configs/validate/efficientnet_b0_tiny_imagenet.yml"; exit 1; fi
 	uv run python -m models.validate --config $(CONFIG)
+
+ab_test: ## Offline A/B test from a YAML config (CONFIG=configs/ab_test/....yml)
+	@if [ -z "$(CONFIG)" ]; then echo "Usage: make ab_test CONFIG=configs/ab_test/efficientnet_b0_tiny_imagenet.yml"; exit 1; fi
+	uv run python -m models.ab_test --config $(CONFIG)
 
 check-all: ## Run format, lint, docstrings, and tests
 	$(MAKE) format

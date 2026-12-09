@@ -27,18 +27,20 @@ def test_collect_onnx_logits_handles_static_batch_mismatch(tmp_path: Path):
         pretrained=False,
         device=torch.device("cpu"),
     )
-    # Export without dynamic_axes so the graph is fixed at batch=1.
+    # Export with the torch.export-based path and no dynamic_shapes so batch=1
+    # is static (avoids the deprecated TorchScript exporter).
     onnx_path = tmp_path / "static.onnx"
+    model.eval()
     backbone = model.backbone if hasattr(model, "backbone") else model
+    backbone.eval()
     dummy = torch.randn(1, 3, 32, 32)
     torch.onnx.export(
         backbone,
-        dummy,
+        (dummy,),
         str(onnx_path),
         input_names=["input"],
         output_names=["logits"],
         opset_version=18,
-        dynamo=False,
     )
 
     y_true, logits = collect_onnx_logits(onnx_path, _loader(n=5, batch_size=3))
