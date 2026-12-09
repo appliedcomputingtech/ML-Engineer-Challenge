@@ -17,6 +17,7 @@ from models.mlflow_tracking.resolve import (
 )
 from models.mlflow_tracking.stage_runs import (
     OptimizeRunSpec,
+    flatten_export_file_latency_errors,
     flatten_export_file_metrics,
     log_optimize_run,
 )
@@ -99,8 +100,14 @@ def _apply_resolved_weights(
     return replace(config, model=model)
 
 
-def _optimize_params(config: OptimizeConfig, resolved: ResolvedCheckpoint) -> dict:
+def _optimize_params(
+    config: OptimizeConfig,
+    resolved: ResolvedCheckpoint,
+    *,
+    export_dir: Path,
+) -> dict:
     return {
+        "experiment": config.experiment.name,
         "architecture": config.model.architecture,
         "variant": config.model.variant,
         "image_size": config.export.image_size,
@@ -109,6 +116,8 @@ def _optimize_params(config: OptimizeConfig, resolved: ResolvedCheckpoint) -> di
         "formats": ",".join(config.export.formats),
         "weights_source": resolved.source,
         "mlflow_model_uri": resolved.model_uri or "",
+        # Lets the benchmarks report key rows to a concrete export directory.
+        "export_dir": str(export_dir.resolve()),
     }
 
 
@@ -159,13 +168,17 @@ def _log_optimize_to_mlflow(
         artifacts.append((opt_cfg, "configs"))
 
     ds = _dataset_tags(config)
+    params = {
+        **_optimize_params(config, resolved, export_dir=export_dir),
+        **flatten_export_file_latency_errors(result.metrics),
+    }
     tracking = log_optimize_run(
         OptimizeRunSpec(
             experiment_name=config.experiment.name,
             model_type=model_type,
             architecture=config.model.architecture,
             variant=config.model.variant,
-            params=_optimize_params(config, resolved),
+            params=params,
             metrics=flatten_export_file_metrics(result.metrics),
             artifacts=artifacts,
             source_run_id=resolved.source_run_id,

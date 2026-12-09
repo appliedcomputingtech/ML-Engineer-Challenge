@@ -179,6 +179,10 @@ class OptimizeRunSpec:
     dataset_split: str | None = None
 
 
+# MLflow param values are capped; truncate long latency error strings.
+_MLFLOW_PARAM_VALUE_MAX = 500
+
+
 def flatten_export_file_metrics(export_metrics: Mapping[str, Any]) -> dict[str, float]:
     """Turn export_metrics.json-style payload into scalar MLflow metrics."""
     flat: dict[str, float] = {}
@@ -195,6 +199,32 @@ def flatten_export_file_metrics(export_metrics: Mapping[str, Any]) -> dict[str, 
                 flat[f"{stem}__{key}"] = float(value)
                 if key not in flat and "model_onnx" == stem:
                     flat[key] = float(value)
+    return flat
+
+
+def flatten_export_file_latency_errors(
+    export_metrics: Mapping[str, Any],
+) -> dict[str, str]:
+    """Turn per-file ``latency_error`` strings into MLflow params.
+
+    Metrics are numeric-only, so skipped-latency reasons are logged as
+    ``<stem>__latency_error`` params for the benchmarks report to reconstruct.
+    """
+    flat: dict[str, str] = {}
+    files = export_metrics.get("files") if isinstance(export_metrics, Mapping) else None
+    if not isinstance(files, dict):
+        return flat
+    for file_name, entry in files.items():
+        if not isinstance(entry, Mapping):
+            continue
+        raw = entry.get("latency_error")
+        if raw is None or raw == "":
+            continue
+        text = str(raw)
+        if len(text) > _MLFLOW_PARAM_VALUE_MAX:
+            text = f"{text[: _MLFLOW_PARAM_VALUE_MAX - 3]}..."
+        stem = str(file_name).replace(".", "_")
+        flat[f"{stem}__latency_error"] = text
     return flat
 
 

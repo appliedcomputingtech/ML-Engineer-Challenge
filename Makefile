@@ -30,10 +30,8 @@ optimize: ## Export/quantize from a YAML config (CONFIG=configs/optimize/....yml
 	@if [ -z "$(CONFIG)" ]; then echo "Usage: make optimize CONFIG=configs/optimize/efficientnet_b0_tiny_imagenet.yml"; exit 1; fi
 	uv run python -m models.optimize --config $(CONFIG)
 
-benchmarks: ## Aggregate export_metrics into benchmarks/ comparison report
-	uv run python -m models.benchmarks_report \
-		--artifacts-root models/artifacts \
-		--output-dir benchmarks
+benchmarks: ## Aggregate MLflow optimize metrics into benchmarks/ comparison report
+	uv run python -m models.benchmarks_report --output-dir benchmarks
 
 check-all: ## Run format, lint, docstrings, and tests
 	$(MAKE) format

@@ -73,7 +73,7 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 | `make tests` | Run the pytest suite with coverage for `models`, `monitoring`, and `api` |
 | `make train CONFIG=...` | Train from a YAML config (see Training) |
 | `make optimize CONFIG=...` | Export/quantize + per-artifact latency metrics |
-| `make benchmarks` | Aggregate `export_metrics.json` into `benchmarks/` |
+| `make benchmarks` | Aggregate MLflow optimize metrics into `benchmarks/` |
 | `make format` | Format code with ruff |
 | `make lint` | Run ruff + docstring coverage checks |
 | `make docstrings` | Check docstring coverage (interrogate) |
@@ -186,7 +186,7 @@ TensorRT **system** libraries and `trtexec` are outside uv package management (N
 
 ### Benchmarks report
 
-After one or more optimize runs, aggregate all per-export metrics into a comparison report:
+After one or more optimize runs, aggregate metrics from MLflow into a comparison report:
 
 ```bash
 make benchmarks
@@ -194,7 +194,7 @@ make benchmarks
 uv run python -m models.benchmarks_report
 ```
 
-This scans `models/artifacts/**/export/export_metrics.json` (plus sibling `manifest.json` metadata) and writes:
+The report reads only MLflow runs tagged `stage=optimize` (via `search_runs_by_stage`), reconstructing size/latency from logged `<stem>__size_mb` / `<stem>__latency_ms_*` metrics. When multiple optimize runs share the same `export_dir` + artifact, the newest run wins. Optimize still writes `export_metrics.json` next to the engines (and logs it as an MLflow artifact) for local inspection; that file is not used as a report input. Outputs include `run_id` and `model_uri` when available:
 
 - `benchmarks/summary.json` — machine-readable rows
 - `benchmarks/comparison.md` — Markdown table + fastest/smallest highlights

@@ -37,6 +37,7 @@ __all__ = [
     "STAGE_REGRESSION",
     "STAGE_TRAIN",
     "STAGE_VALIDATE",
+    "RunSummary",
     "TrainTrackingResult",
     "configure_mlflow",
     "lineage_tags",
@@ -47,6 +48,7 @@ __all__ = [
     "resolve_checkpoint_uri",
     "resolve_model_uri",
     "resolve_optimize_checkpoint",
+    "search_runs_by_stage",
     "set_alias",
     "start_run",
     "validate_alias",
@@ -72,6 +74,10 @@ def __getattr__(name: str):
         from models.mlflow_tracking import stage_runs as stage
 
         return getattr(stage, name)
+    if name in {"search_runs_by_stage", "RunSummary"}:
+        from models.mlflow_tracking import search as search_mod
+
+        return getattr(search_mod, name)
     if name == "resolve_optimize_checkpoint":
         from models.mlflow_tracking.resolve import resolve_optimize_checkpoint
 
