@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from models.db.repositories.files import store_file
 from models.db.repositories.models import (
     ModelNotFoundError,
     clear_alias,
@@ -20,6 +21,7 @@ from models.db.repositories.models import (
 from models.db.session import get_session
 from models.db.settings import load_database_settings
 from models.db.tables.models import ModelRecord, ModelRecordCreate
+from models.db.uris import normalize_uri
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +70,7 @@ def register_trained_model(
         except ValueError as exc:
             raise ValueError(f"Invalid dataset_id UUID: {dataset_id!r}") from exc
     with get_session() as session:
-        return create_model_record(
+        row = create_model_record(
             session,
             ModelRecordCreate(
                 name=name,
@@ -81,6 +83,72 @@ def register_trained_model(
                 stage=stage,
             ),
         )
+    _store_local_weights(artifact_uri)
+    return row
+
+
+def _local_existing_file(path: str | Path | None) -> Path | None:
+    """Return an existing local file path, else ``None``."""
+    if path is None:
+        return None
+    raw = str(path).strip()
+    if not raw:
+        return None
+    uri = normalize_uri(raw)
+    if "://" in uri:
+        return None
+    file_path = Path(uri)
+    if file_path.is_file():
+        return file_path
+    return None
+
+
+def _store_local_weights(artifact_uri: str | Path) -> None:
+    """Hash local checkpoint bytes into the file catalog when the file exists."""
+    file_path = _local_existing_file(artifact_uri)
+    if file_path is None:
+        return
+    with get_session() as session:
+        store_file(session, file_path, "weights")
+
+
+def store_train_files(
+    *,
+    source_config: str | Path | None = None,
+    output_dir: str | Path | None = None,
+    checkpoint: str | Path | None = None,
+) -> None:
+    """Catalog train configs, recipe, manifest, and weights when present.
+
+    Missing paths are skipped so mocked trainers can still register a model
+    row. Existing files are hashed through ``store_file``.
+    """
+    if not database_catalog_enabled():
+        return
+    pending: list[tuple[Path, str]] = []
+    source = _local_existing_file(source_config)
+    if source is not None:
+        pending.append((source, "training_config"))
+    if output_dir is not None:
+        out = Path(str(output_dir))
+        mapping = (
+            (out / "config.yml", "resolved_config"),
+            (out / "transforms_recipe.yml", "recipe"),
+            (out / "data.yaml", "resolved_config"),
+            (out / "metrics.json", "manifest"),
+        )
+        for candidate, kind in mapping:
+            existing = _local_existing_file(candidate)
+            if existing is not None:
+                pending.append((existing, kind))
+    weights = _local_existing_file(checkpoint)
+    if weights is not None:
+        pending.append((weights, "weights"))
+    if not pending:
+        return
+    with get_session() as session:
+        for path, kind in pending:
+            store_file(session, path, kind)
 
 
 def attach_mlflow_mirror(

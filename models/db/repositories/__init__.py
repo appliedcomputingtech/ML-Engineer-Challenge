@@ -8,6 +8,17 @@ from models.db.repositories.datasets import (
     get_dataset_by_slug_version,
     list_datasets,
 )
+from models.db.repositories.files import (
+    CatalogFileNotFoundError,
+    FileHashMismatchError,
+    FileImmutableError,
+    delete_file,
+    get_file,
+    get_file_by_kind_sha256,
+    store_file,
+    update_file,
+    verify_file,
+)
 from models.db.repositories.models import (
     ModelAliasError,
     ModelNotFoundError,
@@ -31,17 +42,23 @@ from models.db.repositories.predictions import (
 )
 
 __all__ = [
+    "CatalogFileNotFoundError",
     "DatasetAlreadyExistsError",
     "DatasetNotFoundError",
+    "FileHashMismatchError",
+    "FileImmutableError",
     "ModelAliasError",
     "ModelNotFoundError",
     "PredictionNotFoundError",
     "clear_alias",
     "create_dataset",
     "create_model_record",
+    "delete_file",
     "find_model_for_checkpoint",
     "get_dataset_by_id",
     "get_dataset_by_slug_version",
+    "get_file",
+    "get_file_by_kind_sha256",
     "get_latest_model_by_name",
     "get_model_by_id",
     "get_model_by_name_alias",
@@ -49,9 +66,12 @@ __all__ = [
     "insert_prediction",
     "insert_predictions",
     "list_datasets",
+    "store_file",
     "list_models",
     "list_predictions",
     "retire_model",
     "set_alias",
+    "update_file",
     "update_mlflow_mirror",
+    "verify_file",
 ]

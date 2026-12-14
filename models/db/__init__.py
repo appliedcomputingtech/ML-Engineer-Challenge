@@ -10,6 +10,8 @@ from models.db.session import (
 )
 from models.db.settings import DatabaseSettings, load_database_settings
 from models.db.tables import (
+    CatalogFile,
+    CatalogFileRead,
     Dataset,
     DatasetCreate,
     DatasetRead,
@@ -23,6 +25,8 @@ from models.db.tables import (
 from models.db.uris import normalize_uri
 
 __all__ = [
+    "CatalogFile",
+    "CatalogFileRead",
     "DatabaseSettings",
     "Dataset",
     "DatasetCreate",

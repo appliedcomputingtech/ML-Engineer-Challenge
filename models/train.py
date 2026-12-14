@@ -10,7 +10,11 @@ import argparse
 import json
 from pathlib import Path
 
-from models.db.catalog_models import attach_mlflow_mirror, register_trained_model
+from models.db.catalog_models import (
+    attach_mlflow_mirror,
+    register_trained_model,
+    store_train_files,
+)
 from models.mlflow_tracking.lineage import (
     MODEL_TYPE_CLASSIFICATION,
     MODEL_TYPE_DETECTION,
@@ -61,6 +65,11 @@ def _register_catalog_model(config: TrainConfig, summary: dict) -> dict:
         dataset_id=dataset_id,
         metrics=metrics,
         stage="train",
+    )
+    store_train_files(
+        source_config=getattr(config, "source_path", None),
+        output_dir=summary.get("output_dir"),
+        checkpoint=checkpoint,
     )
     if row is None:
         return summary

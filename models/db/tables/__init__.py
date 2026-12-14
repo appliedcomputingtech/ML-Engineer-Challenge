@@ -6,6 +6,7 @@ from models.db.tables.datasets import (
     DatasetCreate,
     DatasetRead,
 )
+from models.db.tables.files import FILE_KINDS, CatalogFile, CatalogFileRead
 from models.db.tables.models import (
     MODEL_ALIASES,
     MODEL_STATUSES,
@@ -24,10 +25,13 @@ from models.db.tables.predictions import (
 )
 
 __all__ = [
+    "CatalogFile",
+    "CatalogFileRead",
     "DATASET_FORMATS",
     "Dataset",
     "DatasetCreate",
     "DatasetRead",
+    "FILE_KINDS",
     "MODEL_ALIASES",
     "MODEL_STATUSES",
     "MODEL_TYPES",

@@ -314,6 +314,8 @@ curl -s 'http://127.0.0.1:8000/datasets/by-slug/cifar100?version=1' | jq .
 
 `root_uri` values are stored as **absolute** paths. Unit tests use SQLite so CI does not require Docker. Helpers live in `models/db/` (`Dataset` table, repositories, `seed_default_datasets`, `normalize_uri`).
 
+The catalog also keeps an append-only `files` table. `store_file` hashes a local path with SHA-256 and reuses an existing row for the same `(kind, sha256)`. Reuse is content-addressed: a second path with the same bytes returns the original row even if the first URI is gone. `verify_file` recomputes the digest of the stored URI and fails if those on-disk bytes changed. After `make train`, configs, recipes, `metrics.json`, and `best.pt` are hashed into this table. Re-run `make db-init` after pulling this schema so the `files` table, CHECK constraints, and immutability triggers exist.
+
 Training configs must reference a catalog `dataset_id`. Validate / optimize / drift / A/B / regression may still use `slug` or path fallback:
 
 ```yaml

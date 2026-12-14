@@ -157,7 +157,8 @@ def init_db(
     Returns:
         Engine used for ``create_all``.
     """
-    # Import table modules so SQLModel metadata includes catalog models.
+    # Register ORM immutability listeners, then import tables for metadata.
+    import models.db.repositories.files  # noqa: F401
     import models.db.tables  # noqa: F401
 
     eng = engine if engine is not None else get_engine(settings)
