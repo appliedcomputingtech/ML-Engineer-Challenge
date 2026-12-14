@@ -21,6 +21,8 @@ from models.db.tables import (
     Prediction,
     PredictionCreate,
     PredictionRead,
+    TrainingRun,
+    TrainingRunRead,
 )
 from models.db.uris import normalize_uri
 
@@ -37,6 +39,8 @@ __all__ = [
     "Prediction",
     "PredictionCreate",
     "PredictionRead",
+    "TrainingRun",
+    "TrainingRunRead",
     "create_db_engine",
     "get_engine",
     "get_session",

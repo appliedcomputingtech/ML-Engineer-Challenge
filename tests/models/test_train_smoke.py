@@ -199,7 +199,7 @@ def test_train_cli_dispatches_classifier(smoke_paths):
             "best_checkpoint": "/tmp/out/best.pt",
             "history": [{"epoch": 1}],
         }
-        assert main(["--config", str(config_path)]) == 0
+        assert main(["--config", str(config_path), "--allow-dirty"]) == 0
         mock_train.assert_called_once()
         mock_log.assert_called_once()
 
@@ -246,5 +246,5 @@ def test_train_cli_dispatches_yolo(tmp_path: Path, catalog_db: Path):
             "output_dir": str(tmp_path / "out"),
             "best_checkpoint": str(tmp_path / "out" / "best.pt"),
         }
-        assert main(["--config", str(config_path)]) == 0
+        assert main(["--config", str(config_path), "--allow-dirty"]) == 0
         mock_train.assert_called_once()

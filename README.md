@@ -46,6 +46,7 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 │   ├── mlflow_tracking/ # MLflow settings, client, registry, lineage helpers
 │   ├── db/              # Postgres catalog settings, session, tables, repos
 │   ├── dataset_cli.py   # Dataset catalog CLI (register / list / seed)
+│   ├── run_cli.py       # Training-run catalog CLI (list / get)
 │   ├── train.py         # Training CLI
 │   ├── optimize.py      # Optimize / export CLI
 │   ├── validate.py      # Validate / release-gate CLI
@@ -86,6 +87,7 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 | `make dataset-seed` | Register CIFAR-100, Tiny-ImageNet, and COCO sample catalog defaults |
 | `make dataset-list` | List registered datasets |
 | `make model-list` | List registered model records |
+| `make run-list` | List catalog training runs |
 | `make api-up` | Build/start Compose `postgres` + catalog `api` (waits until healthy) |
 | `make api-down` | Stop the Compose catalog API |
 | `make api-dev` | Run catalog API on the host (`uvicorn` on port 8000) |
@@ -143,6 +145,8 @@ data:
 `name` / `root` / `slug` are rejected on train configs. Copy a new UUID from `make dataset-list` after registering a custom dataset. Shipped IDs are stable `uuid5` values created by `make dataset-seed` on a new catalog. Unknown train YAML keys are errors and fail before dataset lookup.
 
 Configs load as `ClassifyTrainConfig` (`resnet` / `efficientnet`) with freeze policy, datasets, Albumentations recipes, and optimizer/scheduler/AMP/grad-clip knobs. Each run copies the train config (and transform recipe) into `output_dir` and writes checkpoints plus `metrics.json`.
+
+`make train` also writes `submitted_config.yml` and `resolved_config.yml`, catalogs those bytes, snapshots dataset / recipe / YOLO `data.yaml` hashes, and inserts a `training_runs` row. A dirty git tree is refused unless you pass `--allow-dirty` (or `make train CONFIG=... ALLOW_DIRTY=1`). Dirty trees and missing git SHAs are stored with `reproducible=false`. List runs with `make run-list`. Re-run `make db-init` after pulling this schema.
 
 After a successful train, the CLI also logs an MLflow run (`stage=train`), uploads config/metrics/`best.pt`, and registers a model version named after `experiment.name`. It prints `mlflow_run_id` and `models:/<name>/<version>`. Training does **not** set the `production_ready` alias. Tracking is always on (`mlflow.enabled: false` is rejected).
 
@@ -331,7 +335,7 @@ Shipped train configs pin seed IDs (`make dataset-seed`). Validate sample [`conf
 
 ### Model records (Postgres SoT)
 
-After `make train`, a `model_records` row is inserted with an absolute `artifact_uri` (weights pointer). Validate / A/B promote set the `production_ready` alias **only in Postgres** (source of truth). Alias pins in stage YAML (`mlflow_model_alias`) resolve through the catalog, not the MLflow registry.
+After `make train`, a `model_records` row is inserted with an absolute `artifact_uri` (weights pointer) and `artifact_file_id` for the hashed `best.pt`. The `training_runs` row keeps `config_file_id`, resolved config, dataset/recipe hashes, git SHA, and status. Validate / A/B promote set the `production_ready` alias **only in Postgres** (source of truth). Alias pins in stage YAML (`mlflow_model_alias`) resolve through the catalog, not the MLflow registry.
 
 ```bash
 make model-list

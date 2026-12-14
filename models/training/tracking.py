@@ -115,6 +115,8 @@ def _artifact_pairs(output_dir: Path) -> list[tuple[Path, str | None]]:
     pairs: list[tuple[Path, str | None]] = []
     for name, subdir in (
         ("config.yml", "configs"),
+        ("submitted_config.yml", "configs"),
+        ("resolved_config.yml", "configs"),
         ("transforms_recipe.yml", "configs"),
         ("data.yaml", "configs"),
         ("metrics.json", "metrics"),

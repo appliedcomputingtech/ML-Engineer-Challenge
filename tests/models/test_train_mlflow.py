@@ -141,7 +141,7 @@ def train_mlflow_paths(tmp_path: Path, mlflow_env: Path, catalog_db: Path):
 
 def test_train_cli_registers_model_without_production_ready(train_mlflow_paths):
     config_path, output_dir, _ = train_mlflow_paths
-    assert main(["--config", str(config_path)]) == 0
+    assert main(["--config", str(config_path), "--allow-dirty"]) == 0
     assert (output_dir / "best.pt").exists()
 
     client = MlflowClient()

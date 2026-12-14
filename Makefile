@@ -1,6 +1,6 @@
 # ML Engineer Challenge
 
-.PHONY: download_all_datasets lint format docstrings tests check-all train optimize benchmarks validate ab_test drift regression db-up db-down db-init dataset-seed dataset-list model-list api-dev api-up api-down
+.PHONY: download_all_datasets lint format docstrings tests check-all train optimize benchmarks validate ab_test drift regression db-up db-down db-init dataset-seed dataset-list model-list run-list api-dev api-up api-down
 
 download_all_datasets: ## Create datasets/ (if needed) and download all datasets
 	mkdir -p datasets
@@ -23,9 +23,9 @@ tests: ## Run the pytest suite with coverage
 	uv run coverage run -m pytest tests/ -v
 	uv run coverage report --include='models/*,monitoring/*,api/*' --show-missing --fail-under=90
 
-train: ## Train from a YAML config (CONFIG=configs/train/....yml)
+train: ## Train from a YAML config (CONFIG=configs/train/....yml; ALLOW_DIRTY=1 to permit a dirty tree)
 	@if [ -z "$(CONFIG)" ]; then echo "Usage: make train CONFIG=configs/train/resnet50_cifar100.yml"; exit 1; fi
-	uv run python -m models.train --config $(CONFIG)
+	uv run python -m models.train --config $(CONFIG) $(if $(filter 1 true yes TRUE YES,$(ALLOW_DIRTY)),--allow-dirty,)
 
 optimize: ## Export/quantize from a YAML config (CONFIG=configs/optimize/....yml)
 	@if [ -z "$(CONFIG)" ]; then echo "Usage: make optimize CONFIG=configs/optimize/efficientnet_b0_tiny_imagenet.yml"; exit 1; fi
@@ -67,6 +67,9 @@ dataset-list: ## List registered datasets
 
 model-list: ## List registered model records
 	uv run python -m models.model_cli list
+
+run-list: ## List catalog training runs
+	uv run python -m models.run_cli list
 
 api-dev: ## Run catalog API locally (uvicorn; expects Postgres on DATABASE_URL)
 	uv run uvicorn api.main:app --reload --host 0.0.0.0 --port 8000

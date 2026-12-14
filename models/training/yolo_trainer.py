@@ -27,6 +27,20 @@ _RESERVED_YOLO_TRAIN_KEYS = frozenset(
 )
 
 
+def _yolo_metrics(results: object) -> dict[str, float]:
+    """Extract numeric metrics from an Ultralytics train result."""
+    raw = getattr(results, "results_dict", None) or {}
+    metrics: dict[str, float] = {}
+    if not isinstance(raw, dict):
+        return metrics
+    for key, value in raw.items():
+        try:
+            metrics[str(key)] = float(value)
+        except (TypeError, ValueError):
+            continue
+    return metrics
+
+
 def reserved_yolo_kwargs(kwargs: dict) -> list[str]:
     """Return reserved Ultralytics keys present in ``yolo_kwargs``."""
     return sorted(key for key in kwargs if key in _RESERVED_YOLO_TRAIN_KEYS)
@@ -105,6 +119,7 @@ def train_yolo(config: DetectTrainConfig) -> dict:
         "best_checkpoint": str(weights_dir / "best.pt"),
         "last_checkpoint": str(weights_dir / "last.pt"),
         "ultralytics_results": str(results),
+        "metrics": _yolo_metrics(results),
     }
     (output_dir / "metrics.json").write_text(json.dumps(summary, indent=2, default=str))
     return summary

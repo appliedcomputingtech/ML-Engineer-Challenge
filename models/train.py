@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import traceback
 from pathlib import Path
 
 from models.db.catalog_models import (
@@ -22,6 +23,12 @@ from models.mlflow_tracking.lineage import (
 from models.mlflow_tracking.stage_runs import log_and_register_train
 from models.training.classifier_trainer import train_classifier
 from models.training.config import DetectTrainConfig, TrainConfig, load_train_config
+from models.training.git_state import inspect_git
+from models.training.run_lineage import (
+    fail_training_run,
+    start_training_run,
+    succeed_training_run,
+)
 from models.training.tracking import _final_classify_metrics, build_train_run_spec
 from models.training.yolo_trainer import train_yolo
 
@@ -35,6 +42,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--config",
         required=True,
         help="Path to a training config YAML under configs/train/.",
+    )
+    parser.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help=(
+            "Allow training on a dirty git tree. Dirty trees and missing "
+            "git SHAs are stored with reproducible=false."
+        ),
     )
     return parser.parse_args(argv)
 
@@ -123,13 +138,53 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Experiment: {config.experiment.name}")
     print(f"Architecture: {config.model.architecture} / {config.model.variant}")
 
-    if isinstance(config, DetectTrainConfig):
-        summary = train_yolo(config)
-    else:
-        summary = train_classifier(config)
+    git = inspect_git()
+    if git.dirty and not args.allow_dirty:
+        print(
+            "Refusing to train on a dirty git tree. "
+            "Commit changes or pass --allow-dirty."
+        )
+        return 1
+    reproducible = (not git.dirty) and git.sha is not None
 
-    summary = _register_catalog_model(config, summary)
-    summary = _log_train_to_mlflow(config, summary)
+    run = None
+    summary: dict = {}
+    trained = False
+    try:
+        run = start_training_run(config, git=git, reproducible=reproducible)
+        if run is not None:
+            print(f"Training run started: training_run_id={run.id}")
+        if isinstance(config, DetectTrainConfig):
+            summary = train_yolo(config)
+        else:
+            summary = train_classifier(config)
+        trained = True
+
+        summary = _register_catalog_model(config, summary)
+        summary = _log_train_to_mlflow(config, summary)
+        finished = succeed_training_run(run, config, summary)
+        if finished is not None:
+            summary = {**summary, "training_run_id": str(finished.id)}
+            print(f"Training run succeeded: training_run_id={finished.id}")
+    except BaseException as exc:
+        traceback.print_exc()
+        if trained:
+            try:
+                finished = succeed_training_run(run, config, summary)
+                if finished is not None:
+                    summary = {**summary, "training_run_id": str(finished.id)}
+                    print(
+                        "Training finished, but post-train bookkeeping failed: "
+                        f"training_run_id={finished.id}"
+                    )
+            except Exception:
+                traceback.print_exc()
+        else:
+            fail_training_run(run, exc)
+        print(f"Training failed: {exc}")
+        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+            raise
+        return 1
 
     print("Training complete.")
     print(json.dumps({k: v for k, v in summary.items() if k != "history"}, indent=2))

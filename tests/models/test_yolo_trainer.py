@@ -77,6 +77,7 @@ def test_train_yolo_forwards_config(tmp_path: Path, catalog_db: Path):
     assert metrics["best_checkpoint"].endswith("best.pt")
     assert metrics["last_checkpoint"].endswith("last.pt")
     assert "ultralytics_results" in metrics
+    assert "metrics" in metrics
 
 
 def test_yolo_kwargs_cannot_override_data_yaml(tmp_path: Path, catalog_db: Path):

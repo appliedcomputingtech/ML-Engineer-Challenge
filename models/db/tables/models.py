@@ -40,6 +40,7 @@ class ModelRecordBase(SQLModel):
     stage: str | None = Field(default=None, max_length=64)
     metrics_json: dict[str, Any] | None = None
     dataset_id: uuid.UUID | None = Field(default=None, foreign_key="datasets.id")
+    artifact_file_id: uuid.UUID | None = Field(default=None, foreign_key="files.id")
     mlflow_run_id: str | None = Field(default=None, max_length=128)
     mlflow_model_uri: str | None = Field(default=None, max_length=512)
     registry_version: str | None = Field(default=None, max_length=64)
@@ -93,6 +94,7 @@ class ModelRecordCreate(SQLModel):
     stage: str | None = "train"
     metrics_json: dict[str, Any] | None = None
     dataset_id: uuid.UUID | None = None
+    artifact_file_id: uuid.UUID | None = None
     mlflow_run_id: str | None = None
     mlflow_model_uri: str | None = None
     registry_version: str | None = None

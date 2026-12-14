@@ -33,6 +33,11 @@ def apply_catalog_migrations(engine: Engine) -> None:
     if "files" in tables:
         _ensure_file_check_constraints(engine)
         _ensure_file_immutability_triggers(engine)
+    if "model_records" in tables:
+        _ensure_model_artifact_file_id(engine)
+    if "training_runs" in tables:
+        _ensure_training_run_lineage_columns(engine)
+        _ensure_training_run_status_check(engine)
 
 
 def _migrate_prediction_indexes(engine: Engine, inspector) -> None:
@@ -145,6 +150,167 @@ def _ensure_postgres_file_checks(engine: Engine) -> None:
         for name, statement in statements.items():
             if name not in existing:
                 conn.execute(text(statement))
+
+
+def _ensure_model_artifact_file_id(engine: Engine) -> None:
+    """Add ``model_records.artifact_file_id`` on catalogs created before PR 3."""
+    inspector = inspect(engine)
+    columns = {column["name"] for column in inspector.get_columns("model_records")}
+    if "artifact_file_id" in columns:
+        return
+    dialect = engine.dialect.name
+    with engine.begin() as conn:
+        if dialect == "postgresql":
+            conn.execute(
+                text(
+                    "ALTER TABLE model_records "
+                    "ADD COLUMN artifact_file_id UUID REFERENCES files(id)"
+                )
+            )
+        else:
+            conn.execute(
+                text(
+                    "ALTER TABLE model_records "
+                    "ADD COLUMN artifact_file_id CHAR(32) REFERENCES files(id)"
+                )
+            )
+
+
+_TRAINING_RUN_LINEAGE_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("train_dataset_hash", "VARCHAR(64)", "VARCHAR(64)"),
+    ("val_dataset_hash", "VARCHAR(64)", "VARCHAR(64)"),
+    ("recipe_file_id", "UUID REFERENCES files(id)", "CHAR(32) REFERENCES files(id)"),
+    ("recipe_hash", "VARCHAR(64)", "VARCHAR(64)"),
+    ("data_yaml_file_id", "UUID REFERENCES files(id)", "CHAR(32) REFERENCES files(id)"),
+    ("data_yaml_hash", "VARCHAR(64)", "VARCHAR(64)"),
+)
+
+
+def _ensure_training_run_lineage_columns(engine: Engine) -> None:
+    """Add dataset/recipe/data.yaml hash columns on older ``training_runs`` tables."""
+    inspector = inspect(engine)
+    columns = {column["name"] for column in inspector.get_columns("training_runs")}
+    dialect = engine.dialect.name
+    with engine.begin() as conn:
+        for name, postgres_type, sqlite_type in _TRAINING_RUN_LINEAGE_COLUMNS:
+            if name in columns:
+                continue
+            col_type = postgres_type if dialect == "postgresql" else sqlite_type
+            conn.execute(
+                text(f"ALTER TABLE training_runs ADD COLUMN {name} {col_type}")
+            )
+
+
+def _ensure_training_run_status_check(engine: Engine) -> None:
+    """Add ``ck_training_runs_status`` on catalogs created before the CHECK."""
+    dialect = engine.dialect.name
+    if dialect == "postgresql":
+        with engine.begin() as conn:
+            existing = {
+                row[0]
+                for row in conn.execute(
+                    text(
+                        "SELECT conname FROM pg_constraint "
+                        "WHERE conrelid = 'training_runs'::regclass"
+                    )
+                )
+            }
+            if "ck_training_runs_status" not in existing:
+                conn.execute(
+                    text(
+                        "ALTER TABLE training_runs "
+                        "ADD CONSTRAINT ck_training_runs_status "
+                        "CHECK (status IN ('failed', 'running', 'succeeded'))"
+                    )
+                )
+        return
+    if dialect != "sqlite":
+        return
+    with engine.begin() as conn:
+        row = conn.execute(
+            text(
+                "SELECT sql FROM sqlite_master "
+                "WHERE type='table' AND name='training_runs'"
+            )
+        ).first()
+        table_sql = (row[0] if row is not None else "") or ""
+        if "ck_training_runs_status" in table_sql:
+            return
+        conn.execute(
+            text("ALTER TABLE training_runs RENAME TO training_runs_pre_check")
+        )
+        conn.execute(
+            text(
+                "CREATE TABLE training_runs ("
+                "id CHAR(32) NOT NULL, "
+                "status VARCHAR(32) NOT NULL, "
+                "config_file_id CHAR(32) NOT NULL, "
+                "resolved_config_file_id CHAR(32), "
+                "resolved_config JSON, "
+                "config_hash VARCHAR(64) NOT NULL, "
+                "train_dataset_id CHAR(32), "
+                "val_dataset_id CHAR(32), "
+                "train_dataset_hash VARCHAR(64), "
+                "val_dataset_hash VARCHAR(64), "
+                "recipe_file_id CHAR(32), "
+                "recipe_hash VARCHAR(64), "
+                "data_yaml_file_id CHAR(32), "
+                "data_yaml_hash VARCHAR(64), "
+                "git_sha VARCHAR(64), "
+                "git_dirty BOOLEAN NOT NULL, "
+                "reproducible BOOLEAN NOT NULL, "
+                "metrics_json JSON, "
+                "mlflow_run_id VARCHAR(128), "
+                "model_id CHAR(32), "
+                "artifact_file_id CHAR(32), "
+                "error VARCHAR(16384), "
+                "created_at DATETIME NOT NULL, "
+                "updated_at DATETIME NOT NULL, "
+                "finished_at DATETIME, "
+                "PRIMARY KEY (id), "
+                "CONSTRAINT ck_training_runs_status CHECK ("
+                "status IN ('failed', 'running', 'succeeded'))"
+                ")"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO training_runs ("
+                "id, status, config_file_id, resolved_config_file_id, "
+                "resolved_config, config_hash, train_dataset_id, val_dataset_id, "
+                "train_dataset_hash, val_dataset_hash, recipe_file_id, recipe_hash, "
+                "data_yaml_file_id, data_yaml_hash, git_sha, git_dirty, reproducible, "
+                "metrics_json, mlflow_run_id, model_id, artifact_file_id, error, "
+                "created_at, updated_at, finished_at"
+                ") SELECT "
+                "id, status, config_file_id, resolved_config_file_id, "
+                "resolved_config, config_hash, train_dataset_id, val_dataset_id, "
+                "train_dataset_hash, val_dataset_hash, recipe_file_id, recipe_hash, "
+                "data_yaml_file_id, data_yaml_hash, git_sha, git_dirty, reproducible, "
+                "metrics_json, mlflow_run_id, model_id, artifact_file_id, error, "
+                "created_at, updated_at, finished_at "
+                "FROM training_runs_pre_check"
+            )
+        )
+        conn.execute(text("DROP TABLE training_runs_pre_check"))
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_training_runs_status "
+                "ON training_runs (status)"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_training_runs_config_file_id "
+                "ON training_runs (config_file_id)"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_training_runs_config_hash "
+                "ON training_runs (config_hash)"
+            )
+        )
 
 
 def _ensure_file_immutability_triggers(engine: Engine) -> None:

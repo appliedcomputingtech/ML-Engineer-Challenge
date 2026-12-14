@@ -23,6 +23,11 @@ from models.db.tables.predictions import (
     PredictionCreate,
     PredictionRead,
 )
+from models.db.tables.training_runs import (
+    TRAINING_RUN_STATUSES,
+    TrainingRun,
+    TrainingRunRead,
+)
 
 __all__ = [
     "CatalogFile",
@@ -44,4 +49,7 @@ __all__ = [
     "PredictionBatchCreate",
     "PredictionCreate",
     "PredictionRead",
+    "TRAINING_RUN_STATUSES",
+    "TrainingRun",
+    "TrainingRunRead",
 ]
