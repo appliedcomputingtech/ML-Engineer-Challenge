@@ -9,6 +9,28 @@ from pathlib import Path
 from models.architectures.yolo import YoloModel
 from models.training.config import DetectTrainConfig
 
+_RESERVED_YOLO_TRAIN_KEYS = frozenset(
+    {
+        "data",
+        "data_yaml",
+        "epochs",
+        "imgsz",
+        "batch",
+        "project",
+        "name",
+        "exist_ok",
+        "seed",
+        "device",
+        "workers",
+        "amp",
+    }
+)
+
+
+def reserved_yolo_kwargs(kwargs: dict) -> list[str]:
+    """Return reserved Ultralytics keys present in ``yolo_kwargs``."""
+    return sorted(key for key in kwargs if key in _RESERVED_YOLO_TRAIN_KEYS)
+
 
 def resolve_yolo_device(device: str) -> str | int | None:
     """Map config device strings to Ultralytics device args."""
@@ -22,10 +44,10 @@ def resolve_yolo_device(device: str) -> str | int | None:
 
 
 def train_yolo(config: DetectTrainConfig) -> dict:
-    """Train a YOLO model using ``data.yolo_data_yaml``.
+    """Train a YOLO model using the catalog-resolved Ultralytics data YAML.
 
-    Train/val image paths and class names come from the Ultralytics data YAML
-    (standard YOLO layout). The experiment config still controls epochs,
+    ``load_train_config`` resolves ``data.dataset_id`` to ``data.yaml`` under
+    the registered dataset root. The experiment config still controls epochs,
     image size, seed, and output directory.
 
     Args:
@@ -36,6 +58,12 @@ def train_yolo(config: DetectTrainConfig) -> dict:
     """
     if not config.data.yolo_data_yaml:
         raise ValueError("YOLO training requires data.yolo_data_yaml")
+    blocked = reserved_yolo_kwargs(config.train.yolo_kwargs)
+    if blocked:
+        raise ValueError(
+            "train.yolo_kwargs cannot override catalog/runtime keys: "
+            + ", ".join(blocked)
+        )
 
     output_dir = Path(config.experiment.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)

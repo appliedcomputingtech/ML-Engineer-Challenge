@@ -12,6 +12,7 @@ from PIL import Image
 from models.train import main
 from models.training.classifier_trainer import train_classifier
 from models.training.config import load_train_config
+from tests.models.conftest import register_catalog_dataset
 
 
 def _make_image_folder(root: Path, classes=("cat", "dog"), per_class: int = 4) -> Path:
@@ -59,8 +60,8 @@ def _write_minimal_recipe(path: Path) -> Path:
 def _write_train_config(
     path: Path,
     *,
-    train_root: Path,
-    val_root: Path,
+    train_dataset_id: str,
+    val_dataset_id: str,
     recipe: Path,
     output_dir: Path,
 ) -> Path:
@@ -81,13 +82,11 @@ def _write_train_config(
         },
         "data": {
             "train_dataset": {
-                "name": "image_folder",
-                "root": str(train_root),
+                "dataset_id": train_dataset_id,
                 "split": "train",
             },
             "val_dataset": {
-                "name": "image_folder",
-                "root": str(val_root),
+                "dataset_id": val_dataset_id,
                 "split": "val",
             },
             "image_size": 64,
@@ -114,15 +113,27 @@ def _write_train_config(
 
 
 @pytest.fixture
-def smoke_paths(tmp_path: Path):
+def smoke_paths(tmp_path: Path, catalog_db: Path):
     train_root = _make_image_folder(tmp_path / "train")
     val_root = _make_image_folder(tmp_path / "val")
+    train_id = register_catalog_dataset(
+        slug="smoke_train",
+        format="image_folder",
+        root=train_root,
+        num_classes=2,
+    )
+    val_id = register_catalog_dataset(
+        slug="smoke_val",
+        format="image_folder",
+        root=val_root,
+        num_classes=2,
+    )
     recipe = _write_minimal_recipe(tmp_path / "recipe.yml")
     output_dir = tmp_path / "out"
     config_path = _write_train_config(
         tmp_path / "train.yml",
-        train_root=train_root,
-        val_root=val_root,
+        train_dataset_id=train_id,
+        val_dataset_id=val_id,
         recipe=recipe,
         output_dir=output_dir,
     )
@@ -193,9 +204,12 @@ def test_train_cli_dispatches_classifier(smoke_paths):
         mock_log.assert_called_once()
 
 
-def test_train_cli_dispatches_yolo(tmp_path: Path):
-    data_yaml = tmp_path / "data.yaml"
-    data_yaml.write_text("path: .\ntrain: images\nval: images\nnames: {0: obj}\n")
+def test_train_cli_dispatches_yolo(tmp_path: Path, catalog_db: Path):
+    dataset_id = register_catalog_dataset(
+        slug="yolo_smoke",
+        format="yolo",
+        root=tmp_path / "yolo_ds",
+    )
     config_path = tmp_path / "yolo.yml"
     config_path.write_text(
         yaml.dump(
@@ -205,7 +219,7 @@ def test_train_cli_dispatches_yolo(tmp_path: Path):
                     "output_dir": str(tmp_path / "out"),
                 },
                 "model": {"architecture": "yolo", "variant": "yolov8n"},
-                "data": {"yolo_data_yaml": str(data_yaml)},
+                "data": {"dataset_id": dataset_id},
                 "train": {"epochs": 1, "amp": False},
                 "logging": {},
             }

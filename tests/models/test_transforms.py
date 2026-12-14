@@ -64,56 +64,33 @@ def test_transform_step_validation_errors(tmp_path: Path):
         load_transform_recipe(bad)
 
 
-def test_train_configs_reference_recipes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+def test_train_configs_reference_recipes(seeded_catalog: dict[str, str]):
     cifar = load_train_config("configs/train/resnet50_cifar100.yml")
     assert cifar.data.transforms.recipe == "cifar100_classify"
-
-    # EfficientNet sample uses catalog slug; seed an isolated SQLite catalog.
-    import yaml
-
-    from models.db.seed import seed_default_datasets
-    from models.db.session import get_session, init_db, reset_engine
-    from models.db.settings import (
-        ENV_CONFIG_PATH,
-        ENV_DATABASE_ENABLED,
-        ENV_DATABASE_URL,
-        ENV_LOAD_DOTENV,
-        load_database_settings,
-    )
-
-    db_path = tmp_path / "catalog.db"
-    cfg = tmp_path / "database.yml"
-    cfg.write_text(yaml.safe_dump({"url": f"sqlite:///{db_path}", "enabled": True}))
-    monkeypatch.setenv(ENV_LOAD_DOTENV, "false")
-    monkeypatch.setenv(ENV_CONFIG_PATH, str(cfg))
-    monkeypatch.setenv(ENV_DATABASE_URL, f"sqlite:///{db_path}")
-    monkeypatch.setenv(ENV_DATABASE_ENABLED, "true")
-    reset_engine()
-    init_db(load_database_settings())
-    with get_session() as session:
-        seed_default_datasets(session, require_exists=False, base=Path.cwd())
-        from models.db.repositories.datasets import get_dataset_by_slug_version
-
-        row = get_dataset_by_slug_version(session, "tiny_imagenet", "1")
-        Path(row.root_uri).mkdir(parents=True, exist_ok=True)
-
     tiny = load_train_config("configs/train/efficientnet_b0_tiny_imagenet.yml")
     assert tiny.data.transforms.recipe == "imagenet_classify"
-    reset_engine()
+    assert seeded_catalog["cifar100"]
+    assert seeded_catalog["tiny_imagenet"]
 
 
-def test_transforms_string_form(tmp_path: Path):
+def test_transforms_string_form(catalog_db: Path, tmp_path: Path):
+    from tests.models.conftest import register_catalog_dataset
+
+    dataset_id = register_catalog_dataset(
+        slug="cifar_transforms",
+        format="cifar100",
+        root=tmp_path / "cifar",
+        num_classes=100,
+    )
     path = tmp_path / "cfg.yml"
     path.write_text(
-        """
+        f"""
 model:
   architecture: resnet
   variant: resnet18
 data:
-  train_dataset: {name: cifar100, split: train}
-  val_dataset: {name: cifar100, split: test}
+  train_dataset: {{dataset_id: {dataset_id}, split: train}}
+  val_dataset: {{dataset_id: {dataset_id}, split: test}}
   transforms: imagenet_classify
 """
     )

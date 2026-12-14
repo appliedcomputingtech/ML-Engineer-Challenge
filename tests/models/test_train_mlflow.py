@@ -13,6 +13,7 @@ from PIL import Image
 from models.mlflow_tracking.lineage import ALIAS_PRODUCTION_READY, STAGE_TRAIN
 from models.train import main
 from models.training.config import load_train_config
+from tests.models.conftest import register_catalog_dataset
 
 
 def _make_image_folder(root: Path, classes=("cat", "dog"), per_class: int = 4) -> Path:
@@ -60,8 +61,8 @@ def _write_recipe(path: Path) -> Path:
 def _write_train_config(
     path: Path,
     *,
-    train_root: Path,
-    val_root: Path,
+    train_dataset_id: str,
+    val_dataset_id: str,
     recipe: Path,
     output_dir: Path,
 ) -> Path:
@@ -84,13 +85,11 @@ def _write_train_config(
                 },
                 "data": {
                     "train_dataset": {
-                        "name": "image_folder",
-                        "root": str(train_root),
+                        "dataset_id": train_dataset_id,
                         "split": "train",
                     },
                     "val_dataset": {
-                        "name": "image_folder",
-                        "root": str(val_root),
+                        "dataset_id": val_dataset_id,
                         "split": "val",
                     },
                     "image_size": 64,
@@ -113,15 +112,27 @@ def _write_train_config(
 
 
 @pytest.fixture
-def train_mlflow_paths(tmp_path: Path, mlflow_env: Path):
+def train_mlflow_paths(tmp_path: Path, mlflow_env: Path, catalog_db: Path):
     train_root = _make_image_folder(tmp_path / "train")
     val_root = _make_image_folder(tmp_path / "val")
+    train_id = register_catalog_dataset(
+        slug="mlflow_train",
+        format="image_folder",
+        root=train_root,
+        num_classes=2,
+    )
+    val_id = register_catalog_dataset(
+        slug="mlflow_val",
+        format="image_folder",
+        root=val_root,
+        num_classes=2,
+    )
     recipe = _write_recipe(tmp_path / "recipe.yml")
     output_dir = tmp_path / "out"
     config_path = _write_train_config(
         tmp_path / "train.yml",
-        train_root=train_root,
-        val_root=val_root,
+        train_dataset_id=train_id,
+        val_dataset_id=val_id,
         recipe=recipe,
         output_dir=output_dir,
     )

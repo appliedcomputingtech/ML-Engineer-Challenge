@@ -11,6 +11,7 @@ import yaml
 
 from models.training.config import load_train_config
 from models.training.yolo_trainer import resolve_yolo_device, train_yolo
+from tests.models.conftest import register_catalog_dataset
 
 
 def test_resolve_yolo_device_variants():
@@ -21,9 +22,10 @@ def test_resolve_yolo_device_variants():
         assert resolve_yolo_device("auto") == "cpu"
 
 
-def test_train_yolo_forwards_config(tmp_path: Path):
-    data_yaml = tmp_path / "data.yaml"
-    data_yaml.write_text("path: .\ntrain: images\nval: images\nnames: {0: obj}\n")
+def test_train_yolo_forwards_config(tmp_path: Path, catalog_db: Path):
+    root = tmp_path / "yolo_ds"
+    dataset_id = register_catalog_dataset(slug="yolo_fwd", format="yolo", root=root)
+    data_yaml = root / "data.yaml"
     config_path = tmp_path / "train.yml"
     output_dir = tmp_path / "artifacts"
     config_path.write_text(
@@ -37,7 +39,7 @@ def test_train_yolo_forwards_config(tmp_path: Path):
                 },
                 "model": {"architecture": "yolo", "variant": "yolov8n"},
                 "data": {
-                    "yolo_data_yaml": str(data_yaml),
+                    "dataset_id": dataset_id,
                     "image_size": 320,
                     "num_workers": 0,
                 },
@@ -77,15 +79,41 @@ def test_train_yolo_forwards_config(tmp_path: Path):
     assert "ultralytics_results" in metrics
 
 
-def test_train_yolo_requires_data_yaml(tmp_path: Path):
-    data_yaml = tmp_path / "data.yaml"
-    data_yaml.write_text("path: .\ntrain: images\nval: images\nnames: {0: obj}\n")
+def test_yolo_kwargs_cannot_override_data_yaml(tmp_path: Path, catalog_db: Path):
+    dataset_id = register_catalog_dataset(
+        slug="yolo_block",
+        format="yolo",
+        root=tmp_path / "yolo_block",
+    )
     config_path = tmp_path / "train.yml"
     config_path.write_text(
         yaml.dump(
             {
                 "model": {"architecture": "yolo", "variant": "yolov8n"},
-                "data": {"yolo_data_yaml": str(data_yaml)},
+                "data": {"dataset_id": dataset_id},
+                "train": {
+                    "epochs": 1,
+                    "yolo_kwargs": {"data_yaml": "/tmp/other.yaml"},
+                },
+            }
+        )
+    )
+    with pytest.raises(ValueError, match="yolo_kwargs"):
+        load_train_config(config_path)
+
+
+def test_train_yolo_requires_data_yaml(tmp_path: Path, catalog_db: Path):
+    dataset_id = register_catalog_dataset(
+        slug="yolo_req",
+        format="yolo",
+        root=tmp_path / "yolo_req",
+    )
+    config_path = tmp_path / "train.yml"
+    config_path.write_text(
+        yaml.dump(
+            {
+                "model": {"architecture": "yolo", "variant": "yolov8n"},
+                "data": {"dataset_id": dataset_id},
                 "train": {"epochs": 1},
             }
         )

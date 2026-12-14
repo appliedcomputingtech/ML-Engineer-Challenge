@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlmodel import Session
 
+from api.auth import require_api_key
 from api.deps import get_db_session
 from models.db.repositories.models import (
     ModelAliasError,
@@ -63,7 +64,11 @@ def get_model(model_id: uuid.UUID, session: DbSession) -> ModelRecordRead:
     return ModelRecordRead.model_validate(row)
 
 
-@router.post("/{model_id}/alias", response_model=ModelRecordRead)
+@router.post(
+    "/{model_id}/alias",
+    response_model=ModelRecordRead,
+    dependencies=[Depends(require_api_key)],
+)
 def set_model_alias(
     model_id: uuid.UUID,
     body: ModelAliasRequest,
@@ -85,7 +90,11 @@ def set_model_alias(
     return ModelRecordRead.model_validate(row)
 
 
-@router.post("/{model_id}/retire", response_model=ModelRecordRead)
+@router.post(
+    "/{model_id}/retire",
+    response_model=ModelRecordRead,
+    dependencies=[Depends(require_api_key)],
+)
 def retire_registered_model(
     model_id: uuid.UUID,
     session: DbSession,

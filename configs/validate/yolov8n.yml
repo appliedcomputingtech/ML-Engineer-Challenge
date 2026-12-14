@@ -8,6 +8,7 @@ model:
   architecture: yolo
   variant: yolov8n
   mlflow_model_name: yolov8n_detection
+  mlflow_model_version: "1"
   # mlflow_model_uri: models:/yolov8n_detection/1
 
 artifacts: [pytorch]

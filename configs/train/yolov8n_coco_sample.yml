@@ -1,0 +1,25 @@
+# YOLOv8n on the COCO sample catalog dataset.
+# Requires: make download_all_datasets && make db-up && make db-init && make dataset-seed
+experiment:
+  name: yolov8n_detection
+  output_dir: models/artifacts/yolov8n_detection
+  seed: 42
+  device: auto
+  deterministic: true
+
+model:
+  architecture: yolo
+  variant: yolov8n
+  pretrained: true
+  weights_path: null
+
+data:
+  # Catalog ID from `make dataset-seed` (stable for coco_sample@1).
+  dataset_id: 53a60c63-3ada-5da1-a53a-a3e4c64a8144
+  image_size: 640
+  num_workers: 4
+
+train:
+  epochs: 1
+  batch_size: 8
+  amp: true

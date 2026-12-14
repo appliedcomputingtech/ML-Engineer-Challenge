@@ -62,7 +62,7 @@ def test_transform_recipe_rejects_bad_steps(tmp_path: Path):
         load_transform_recipe(bad, image_size=8)
 
 
-def test_build_optimizer_sgd_and_resolve_device(tmp_path: Path):
+def test_build_optimizer_sgd_and_resolve_device(tmp_path: Path, catalog_db: Path):
     # Minimal valid classifier config reused for optimizer construction helpers.
     for cls in ("a", "b"):
         d = tmp_path / "data" / cls
@@ -85,6 +85,14 @@ def test_build_optimizer_sgd_and_resolve_device(tmp_path: Path):
             }
         )
     )
+    from tests.models.conftest import register_catalog_dataset
+
+    dataset_id = register_catalog_dataset(
+        slug="folder_opt",
+        format="image_folder",
+        root=tmp_path / "data",
+        num_classes=2,
+    )
     cfg_path = tmp_path / "c.yml"
     cfg_path.write_text(
         yaml.dump(
@@ -97,12 +105,10 @@ def test_build_optimizer_sgd_and_resolve_device(tmp_path: Path):
                 },
                 "data": {
                     "train_dataset": {
-                        "name": "image_folder",
-                        "root": str(tmp_path / "data"),
+                        "dataset_id": dataset_id,
                     },
                     "val_dataset": {
-                        "name": "image_folder",
-                        "root": str(tmp_path / "data"),
+                        "dataset_id": dataset_id,
                     },
                     "image_size": 8,
                     "transforms": {"recipe": str(recipe)},

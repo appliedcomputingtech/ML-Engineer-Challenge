@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
 from models.db.tables.datasets import DATASET_FORMATS, Dataset, DatasetCreate
-from models.db.uris import normalize_uri
+from models.db.uris import assert_allowed_dataset_root, normalize_uri
 
 
 class DatasetAlreadyExistsError(ValueError):
@@ -36,6 +36,7 @@ def create_dataset(
     payload: DatasetCreate,
     *,
     base: Path | None = None,
+    dataset_id: uuid.UUID | str | None = None,
 ) -> Dataset:
     """Insert a dataset row with an absolute ``root_uri``.
 
@@ -43,17 +44,21 @@ def create_dataset(
         session: Open SQLModel session.
         payload: Create payload.
         base: Optional base for relative ``root_uri`` resolution.
+        dataset_id: Optional stable primary key (used by catalog seed).
 
     Returns:
         Persisted ``Dataset``.
 
     Raises:
         ValueError: Invalid format or empty root.
-        DatasetAlreadyExistsError: Duplicate ``(slug, version)``.
+        DatasetAlreadyExistsError: Duplicate ``(slug, version)`` or id.
     """
     fmt = _validate_format(payload.format)
     root_uri = normalize_uri(payload.root_uri, base=base)
+    assert_allowed_dataset_root(root_uri)
+    row_id = uuid.UUID(str(dataset_id)) if dataset_id is not None else uuid.uuid4()
     row = Dataset(
+        id=row_id,
         slug=payload.slug.strip(),
         version=payload.version.strip() or "1",
         display_name=payload.display_name.strip(),

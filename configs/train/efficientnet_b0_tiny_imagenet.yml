@@ -17,14 +17,12 @@ model:
     unfreeze_modules: []
 
 data:
-  # Catalog refs (make dataset-seed). Path fallback: name + root still works.
+  # Catalog IDs from `make dataset-seed` (stable for tiny_imagenet@1).
   train_dataset:
-    slug: tiny_imagenet
-    version: "1"
+    dataset_id: 47f264f7-d233-5300-8efc-0dce8835673b
     split: train
   val_dataset:
-    slug: tiny_imagenet
-    version: "1"
+    dataset_id: 47f264f7-d233-5300-8efc-0dce8835673b
     split: val
   image_size: 224
   num_workers: 4

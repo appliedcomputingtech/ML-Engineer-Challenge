@@ -31,6 +31,8 @@ def _disable_catalog_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setenv(ENV_LOAD_DOTENV, "false")
     monkeypatch.setenv(ENV_DATABASE_ENABLED, "false")
+    monkeypatch.setenv("DATASETS_ALLOW_ANY_ROOT", "true")
+    monkeypatch.setenv("API_KEY", "test-api-key")
 
 
 @pytest.fixture
@@ -50,6 +52,71 @@ def catalog_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     init_db(load_database_settings())
     yield tmp_path
     reset_engine()
+
+
+def register_catalog_dataset(
+    *,
+    slug: str,
+    format: str,
+    root: Path | str,
+    num_classes: int | None = None,
+    dataset_id: str | None = None,
+) -> str:
+    """Insert a catalog row and return its ``dataset_id`` string."""
+    from models.db.repositories.datasets import create_dataset
+    from models.db.session import get_session
+    from models.db.tables.datasets import DatasetCreate
+
+    root_path = Path(root)
+    if format != "yolo":
+        root_path.mkdir(parents=True, exist_ok=True)
+    else:
+        root_path.mkdir(parents=True, exist_ok=True)
+        data_yaml = (
+            root_path
+            if root_path.suffix.lower() in {".yml", ".yaml"}
+            else root_path / "data.yaml"
+        )
+        if not data_yaml.exists():
+            data_yaml.write_text(
+                "path: .\ntrain: images\nval: images\nnames: {0: obj}\n"
+            )
+    with get_session() as session:
+        row = create_dataset(
+            session,
+            DatasetCreate(
+                slug=slug,
+                version="1",
+                display_name=slug,
+                format=format,
+                root_uri=str(root_path),
+                num_classes=num_classes,
+            ),
+            dataset_id=dataset_id,
+        )
+        return str(row.id)
+
+
+@pytest.fixture
+def seeded_catalog(catalog_db: Path) -> dict[str, str]:
+    """Seed shipped datasets and ensure their roots exist on disk."""
+    from models.db.seed import seed_default_datasets
+    from models.db.session import get_session
+
+    ids: dict[str, str] = {}
+    with get_session() as session:
+        rows = seed_default_datasets(session, require_exists=False, base=Path.cwd())
+        for row in rows:
+            root = Path(row.root_uri)
+            root.mkdir(parents=True, exist_ok=True)
+            if row.format == "yolo":
+                data_yaml = root / "data.yaml"
+                if not data_yaml.exists():
+                    data_yaml.write_text(
+                        "path: .\ntrain: images\nval: images\nnames: {0: obj}\n"
+                    )
+            ids[row.slug] = str(row.id)
+    return ids
 
 
 @pytest.fixture

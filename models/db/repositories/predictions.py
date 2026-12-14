@@ -42,9 +42,12 @@ def _find_idempotent(
     payload: PredictionCreate,
 ) -> Prediction | None:
     if payload.idempotency_key:
+        if payload.model_id is None:
+            raise ValueError("idempotency_key requires model_id")
         row = session.exec(
             select(Prediction).where(
-                Prediction.idempotency_key == payload.idempotency_key.strip()
+                Prediction.idempotency_key == payload.idempotency_key.strip(),
+                Prediction.model_id == payload.model_id,
             )
         ).first()
         if row is not None:
@@ -104,7 +107,7 @@ def insert_prediction(
     Raises:
         ModelNotFoundError: When ``model_id`` is set but missing.
         DatasetNotFoundError: When ``dataset_id`` is set but missing.
-        ValueError: Invalid ``source``.
+        ValueError: Invalid ``source``, or ``idempotency_key`` without ``model_id``.
     """
     existing = _find_idempotent(session, payload)
     if existing is not None:
@@ -150,7 +153,7 @@ def insert_predictions(
     session: Session,
     payloads: list[PredictionCreate],
 ) -> list[tuple[Prediction, bool]]:
-    """Insert many predictions in one transaction; each item is independently idempotent.
+    """Insert many predictions in one transaction with per-item idempotency.
 
     All new rows commit together. Validation or persistence errors roll the whole
     batch back so callers never see a partial write with an error response.
@@ -162,8 +165,19 @@ def insert_predictions(
         session.commit()
     except IntegrityError:
         session.rollback()
-        # Concurrent unique-key race: fall back to per-item commits with recovery.
-        return [insert_prediction(session, item) for item in payloads]
+        # Concurrent unique-key race: recover inside one transaction.
+        results = []
+        try:
+            for item in payloads:
+                existing = _find_idempotent(session, item)
+                if existing is not None:
+                    results.append((existing, False))
+                    continue
+                results.append(insert_prediction(session, item, commit=False))
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
     except Exception:
         session.rollback()
         raise

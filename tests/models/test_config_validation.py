@@ -8,6 +8,7 @@ import pytest
 import yaml
 
 from models.training.config import load_train_config
+from tests.models.conftest import register_catalog_dataset
 
 
 def _write(path: Path, payload: dict) -> Path:
@@ -15,19 +16,27 @@ def _write(path: Path, payload: dict) -> Path:
     return path
 
 
-def _base_classifier(**overrides) -> dict:
+@pytest.fixture
+def cifar_dataset_id(catalog_db: Path) -> str:
+    return register_catalog_dataset(
+        slug="cifar100",
+        format="cifar100",
+        root=Path("datasets/cifar-100-python"),
+        num_classes=100,
+    )
+
+
+def _base_classifier(dataset_id: str, **overrides) -> dict:
     payload = {
         "experiment": {"name": "t", "device": "cpu"},
         "model": {"architecture": "resnet", "variant": "resnet18"},
         "data": {
             "train_dataset": {
-                "name": "cifar100",
-                "root": "datasets/cifar-100-python",
+                "dataset_id": dataset_id,
                 "split": "train",
             },
             "val_dataset": {
-                "name": "cifar100",
-                "root": "datasets/cifar-100-python",
+                "dataset_id": dataset_id,
                 "split": "test",
             },
             "image_size": 32,
@@ -54,8 +63,8 @@ def _base_classifier(**overrides) -> dict:
     not Path("datasets/cifar-100-python").exists(),
     reason="CIFAR-100 not downloaded",
 )
-def test_valid_minimal_classifier_config(tmp_path: Path):
-    path = _write(tmp_path / "ok.yml", _base_classifier())
+def test_valid_minimal_classifier_config(tmp_path: Path, cifar_dataset_id: str):
+    path = _write(tmp_path / "ok.yml", _base_classifier(cifar_dataset_id))
     config = load_train_config(path)
     assert config.model.variant == "resnet18"
 
@@ -64,10 +73,13 @@ def test_valid_minimal_classifier_config(tmp_path: Path):
     not Path("datasets/cifar-100-python").exists(),
     reason="CIFAR-100 not downloaded",
 )
-def test_unknown_variant_rejected(tmp_path: Path):
+def test_unknown_variant_rejected(tmp_path: Path, cifar_dataset_id: str):
     path = _write(
         tmp_path / "bad_variant.yml",
-        _base_classifier(model={"architecture": "resnet", "variant": "resnet999"}),
+        _base_classifier(
+            cifar_dataset_id,
+            model={"architecture": "resnet", "variant": "resnet999"},
+        ),
     )
     with pytest.raises(ValueError, match="Unknown ResNet variant"):
         load_train_config(path)
@@ -77,10 +89,12 @@ def test_unknown_variant_rejected(tmp_path: Path):
     not Path("datasets/cifar-100-python").exists(),
     reason="CIFAR-100 not downloaded",
 )
-def test_bad_device_rejected(tmp_path: Path):
+def test_bad_device_rejected(tmp_path: Path, cifar_dataset_id: str):
     path = _write(
         tmp_path / "bad_device.yml",
-        _base_classifier(experiment={"name": "t", "device": "tpu"}),
+        _base_classifier(
+            cifar_dataset_id, experiment={"name": "t", "device": "tpu"}
+        ),
     )
     with pytest.raises(ValueError, match="Unsupported device"):
         load_train_config(path)
@@ -90,26 +104,32 @@ def test_bad_device_rejected(tmp_path: Path):
     not Path("datasets/cifar-100-python").exists(),
     reason="CIFAR-100 not downloaded",
 )
-def test_missing_dataset_root_rejected(tmp_path: Path):
+def test_missing_dataset_root_rejected(tmp_path: Path, cifar_dataset_id: str):
+    missing_id = register_catalog_dataset(
+        slug="missing_cifar",
+        format="cifar100",
+        root=tmp_path / "missing",
+        num_classes=100,
+    )
+    Path(tmp_path / "missing").rmdir()
     path = _write(
         tmp_path / "bad_root.yml",
         _base_classifier(
+            cifar_dataset_id,
             data={
                 "train_dataset": {
-                    "name": "cifar100",
-                    "root": str(tmp_path / "missing"),
+                    "dataset_id": missing_id,
                     "split": "train",
                 },
                 "val_dataset": {
-                    "name": "cifar100",
-                    "root": "datasets/cifar-100-python",
+                    "dataset_id": cifar_dataset_id,
                     "split": "test",
                 },
                 "transforms": {"recipe": "cifar100_classify"},
-            }
+            },
         ),
     )
-    with pytest.raises(FileNotFoundError, match="Dataset root not found"):
+    with pytest.raises(FileNotFoundError, match="Catalog dataset root not found"):
         load_train_config(path)
 
 
@@ -117,23 +137,22 @@ def test_missing_dataset_root_rejected(tmp_path: Path):
     not Path("datasets/cifar-100-python").exists(),
     reason="CIFAR-100 not downloaded",
 )
-def test_bad_split_rejected(tmp_path: Path):
+def test_bad_split_rejected(tmp_path: Path, cifar_dataset_id: str):
     path = _write(
         tmp_path / "bad_split.yml",
         _base_classifier(
+            cifar_dataset_id,
             data={
                 "train_dataset": {
-                    "name": "cifar100",
-                    "root": "datasets/cifar-100-python",
+                    "dataset_id": cifar_dataset_id,
                     "split": "holdout",
                 },
                 "val_dataset": {
-                    "name": "cifar100",
-                    "root": "datasets/cifar-100-python",
+                    "dataset_id": cifar_dataset_id,
                     "split": "test",
                 },
                 "transforms": {"recipe": "cifar100_classify"},
-            }
+            },
         ),
     )
     with pytest.raises(ValueError, match="cifar100 train split"):
@@ -144,23 +163,22 @@ def test_bad_split_rejected(tmp_path: Path):
     not Path("datasets/cifar-100-python").exists(),
     reason="CIFAR-100 not downloaded",
 )
-def test_missing_transform_recipe_rejected(tmp_path: Path):
+def test_missing_transform_recipe_rejected(tmp_path: Path, cifar_dataset_id: str):
     path = _write(
         tmp_path / "bad_recipe.yml",
         _base_classifier(
+            cifar_dataset_id,
             data={
                 "train_dataset": {
-                    "name": "cifar100",
-                    "root": "datasets/cifar-100-python",
+                    "dataset_id": cifar_dataset_id,
                     "split": "train",
                 },
                 "val_dataset": {
-                    "name": "cifar100",
-                    "root": "datasets/cifar-100-python",
+                    "dataset_id": cifar_dataset_id,
                     "split": "test",
                 },
                 "transforms": {"recipe": "not_a_real_recipe"},
-            }
+            },
         ),
     )
     with pytest.raises(FileNotFoundError, match="Transform recipe not found"):
@@ -171,10 +189,11 @@ def test_missing_transform_recipe_rejected(tmp_path: Path):
     not Path("datasets/cifar-100-python").exists(),
     reason="CIFAR-100 not downloaded",
 )
-def test_bad_optimizer_and_epochs_rejected(tmp_path: Path):
+def test_bad_optimizer_and_epochs_rejected(tmp_path: Path, cifar_dataset_id: str):
     path = _write(
         tmp_path / "bad_opt.yml",
         _base_classifier(
+            cifar_dataset_id,
             train={
                 "epochs": 0,
                 "batch_size": 8,
@@ -189,6 +208,7 @@ def test_bad_optimizer_and_epochs_rejected(tmp_path: Path):
     path2 = _write(
         tmp_path / "bad_opt2.yml",
         _base_classifier(
+            cifar_dataset_id,
             train={
                 "epochs": 2,
                 "batch_size": 8,
@@ -205,10 +225,11 @@ def test_bad_optimizer_and_epochs_rejected(tmp_path: Path):
     not Path("datasets/cifar-100-python").exists(),
     reason="CIFAR-100 not downloaded",
 )
-def test_bad_early_stopping_monitor_rejected(tmp_path: Path):
+def test_bad_early_stopping_monitor_rejected(tmp_path: Path, cifar_dataset_id: str):
     path = _write(
         tmp_path / "bad_monitor.yml",
         _base_classifier(
+            cifar_dataset_id,
             train={
                 "epochs": 2,
                 "batch_size": 8,
@@ -226,16 +247,19 @@ def test_bad_early_stopping_monitor_rejected(tmp_path: Path):
         load_train_config(path)
 
 
-def test_missing_weights_path_rejected(tmp_path: Path):
-    data_yaml = tmp_path / "data.yaml"
-    data_yaml.write_text("names: {0: obj}\n")
+def test_missing_weights_path_rejected(catalog_db: Path, tmp_path: Path):
+    dataset_id = register_catalog_dataset(
+        slug="yolo_weights",
+        format="yolo",
+        root=tmp_path / "yolo_weights",
+    )
     payload = {
         "model": {
             "architecture": "yolo",
             "variant": "yolov8n",
             "weights_path": str(tmp_path / "missing.pt"),
         },
-        "data": {"yolo_data_yaml": str(data_yaml)},
+        "data": {"dataset_id": dataset_id},
         "train": {"epochs": 1},
     }
     path = _write(tmp_path / "bad_weights.yml", payload)

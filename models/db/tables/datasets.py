@@ -41,7 +41,6 @@ class DatasetBase(SQLModel):
         return value
 
 
-
 class Dataset(DatasetBase, table=True):
     """Registered dataset row (metadata + root pointer; no image blobs)."""
 

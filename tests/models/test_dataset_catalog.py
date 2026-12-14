@@ -154,10 +154,129 @@ def test_seed_default_datasets_idempotent(catalog_db: Path) -> None:
     with get_session() as session:
         first = seed_default_datasets(session, require_exists=False, base=catalog_db)
         second = seed_default_datasets(session, require_exists=False, base=catalog_db)
-    assert len(first) == 2
-    assert {r.slug for r in first} == {"cifar100", "tiny_imagenet"}
+    assert len(first) == 3
+    assert {r.slug for r in first} == {"cifar100", "tiny_imagenet", "coco_sample"}
     assert {r.id for r in first} == {r.id for r in second}
     assert all(Path(r.root_uri).is_absolute() for r in first)
+    from models.db.seed import CIFAR100_DATASET_ID, COCO_SAMPLE_DATASET_ID
+
+    by_slug = {r.slug: r.id for r in first}
+    assert by_slug["cifar100"] == CIFAR100_DATASET_ID
+    assert by_slug["coco_sample"] == COCO_SAMPLE_DATASET_ID
+
+
+def test_seed_rewrites_legacy_uuid_when_unreferenced(catalog_db: Path) -> None:
+    from uuid import uuid4
+
+    from models.db.seed import CIFAR100_DATASET_ID, seed_default_datasets
+
+    root = catalog_db / "legacy_cifar"
+    root.mkdir()
+    with get_session() as session:
+        create_dataset(
+            session,
+            DatasetCreate(
+                slug="cifar100",
+                version="1",
+                display_name="CIFAR-100",
+                format="cifar100",
+                root_uri=str(root),
+                num_classes=100,
+            ),
+            dataset_id=uuid4(),
+        )
+        rows = seed_default_datasets(session, require_exists=False, base=catalog_db)
+        by_slug = {row.slug: row.id for row in rows}
+    assert by_slug["cifar100"] == CIFAR100_DATASET_ID
+
+
+def test_seed_refuses_legacy_uuid_when_referenced(catalog_db: Path) -> None:
+    from uuid import uuid4
+
+    from models.db.catalog_models import register_trained_model
+    from models.db.seed import SeedIdMismatchError, seed_default_datasets
+
+    root = catalog_db / "legacy_ref"
+    root.mkdir()
+    legacy_id = uuid4()
+    with get_session() as session:
+        create_dataset(
+            session,
+            DatasetCreate(
+                slug="cifar100",
+                version="1",
+                display_name="CIFAR-100",
+                format="cifar100",
+                root_uri=str(root),
+                num_classes=100,
+            ),
+            dataset_id=legacy_id,
+        )
+    ckpt = catalog_db / "legacy.pt"
+    ckpt.write_bytes(b"ckpt")
+    register_trained_model(
+        name="legacy_ref",
+        model_type="classification",
+        artifact_uri=str(ckpt),
+        dataset_id=str(legacy_id),
+    )
+    with get_session() as session:
+        with pytest.raises(SeedIdMismatchError, match="pin"):
+            seed_default_datasets(session, require_exists=False, base=catalog_db)
+
+
+def test_create_dataset_rejects_root_outside_datasets(
+    catalog_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATASETS_ALLOW_ANY_ROOT", "false")
+    monkeypatch.setenv("DATASETS_ROOT", str(catalog_db / "allowed"))
+    (catalog_db / "allowed").mkdir()
+    outside = catalog_db / "outside"
+    outside.mkdir()
+    with get_session() as session:
+        with pytest.raises(ValueError, match="DATASETS_ROOT"):
+            create_dataset(
+                session,
+                DatasetCreate(
+                    slug="escape",
+                    display_name="Escape",
+                    format="image_folder",
+                    root_uri=str(outside),
+                ),
+            )
+
+
+def test_api_mutation_requires_api_key(
+    catalog_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from api.main import app
+
+    reset_engine()
+    init_db(load_database_settings())
+    with TestClient(app) as client:
+        missing = client.post(
+            "/datasets",
+            json={
+                "slug": "x",
+                "display_name": "x",
+                "format": "cifar100",
+                "root_uri": str(catalog_db),
+            },
+        )
+        assert missing.status_code == 401
+        monkeypatch.delenv("API_KEY", raising=False)
+        unset = client.post(
+            "/datasets",
+            headers={"X-API-Key": "test-api-key"},
+            json={
+                "slug": "x",
+                "display_name": "x",
+                "format": "cifar100",
+                "root_uri": str(catalog_db),
+            },
+        )
+        assert unset.status_code == 503
+    reset_engine()
 
 
 def test_seed_require_exists_fails(catalog_db: Path) -> None:
@@ -211,7 +330,7 @@ def test_dataset_cli_register_list_get(
 def test_dataset_cli_seed(catalog_db: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert dataset_cli_main(["seed", "--json"]) == 0
     rows = json.loads(capsys.readouterr().out)
-    assert len(rows) == 2
+    assert len(rows) == 3
 
 
 def test_dataset_cli_disabled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -233,7 +352,7 @@ def api_client(catalog_db: Path) -> TestClient:
 
     reset_engine()
     init_db(load_database_settings())
-    with TestClient(app) as client:
+    with TestClient(app, headers={"X-API-Key": "test-api-key"}) as client:
         yield client
     reset_engine()
 

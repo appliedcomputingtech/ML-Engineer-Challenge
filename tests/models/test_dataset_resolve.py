@@ -125,17 +125,27 @@ def test_train_yaml_slug_loads_when_seeded(catalog_db: Path) -> None:
     with get_session() as session:
         seed_default_datasets(session, require_exists=False, base=Path.cwd())
         # Ensure roots exist for materialize(require_exists=True)
-        for slug in ("cifar100", "tiny_imagenet"):
+        for slug in ("cifar100", "tiny_imagenet", "coco_sample"):
             from models.db.repositories.datasets import get_dataset_by_slug_version
 
             row = get_dataset_by_slug_version(session, slug, "1")
             Path(row.root_uri).mkdir(parents=True, exist_ok=True)
+            if slug == "coco_sample":
+                data_yaml = Path(row.root_uri) / "data.yaml"
+                if not data_yaml.exists():
+                    data_yaml.write_text(
+                        "path: .\ntrain: images\nval: images\nnames: {0: obj}\n"
+                    )
 
     config = load_train_config("configs/train/efficientnet_b0_tiny_imagenet.yml")
     assert config.data.train_dataset is not None
     assert config.data.train_dataset.name == "tiny_imagenet"
     assert config.data.train_dataset.dataset_id is not None
     assert Path(config.data.train_dataset.root or "").is_absolute()
+
+    yolo = load_train_config("configs/train/yolov8n_coco_sample.yml")
+    assert yolo.data.dataset_id is not None
+    assert Path(yolo.data.yolo_data_yaml).name == "data.yaml"
 
 
 def test_validate_yaml_slug_loads_when_seeded(catalog_db: Path) -> None:

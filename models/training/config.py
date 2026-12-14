@@ -70,6 +70,166 @@ def _reject_disabled_mlflow(raw: dict[str, Any]) -> None:
         )
 
 
+_TOP_LEVEL_KEYS = frozenset(
+    {"experiment", "model", "data", "train", "logging", "mlflow"}
+)
+_EXPERIMENT_KEYS = frozenset({"name", "output_dir", "seed", "device", "deterministic"})
+_LOGGING_KEYS = frozenset({"log_every_n_steps", "save_best_only"})
+_MLFLOW_KEYS = frozenset({"enabled"})
+_CLASSIFY_MODEL_KEYS = frozenset(
+    {"architecture", "variant", "num_classes", "pretrained", "weights_path", "freeze"}
+)
+_FREEZE_KEYS = frozenset({"backbone", "except_last_n", "unfreeze_modules"})
+_CLASSIFY_DATA_KEYS = frozenset(
+    {"train_dataset", "val_dataset", "image_size", "num_workers", "transforms"}
+)
+_DATASET_KEYS = frozenset({"dataset_id", "split"})
+_TRANSFORMS_KEYS = frozenset({"recipe"})
+_CLASSIFY_TRAIN_KEYS = frozenset(
+    {
+        "epochs",
+        "batch_size",
+        "optimizer",
+        "scheduler",
+        "mixed_precision",
+        "amp",
+        "grad_clip",
+        "loss",
+        "early_stopping",
+    }
+)
+_OPTIMIZER_KEYS = frozenset({"name", "lr", "weight_decay", "momentum"})
+_SCHEDULER_KEYS = frozenset(
+    {
+        "name",
+        "warmup_epochs",
+        "eta_min",
+        "step_size",
+        "gamma",
+        "factor",
+        "patience",
+        "monitor",
+        "mode",
+    }
+)
+_MIXED_PRECISION_KEYS = frozenset({"enabled", "dtype"})
+_GRAD_CLIP_KEYS = frozenset({"enabled", "max_norm"})
+_EARLY_STOPPING_KEYS = frozenset({"patience", "monitor", "mode"})
+_DETECT_MODEL_KEYS = frozenset(
+    {"architecture", "variant", "pretrained", "weights_path"}
+)
+_DETECT_DATA_KEYS = frozenset({"dataset_id", "image_size", "num_workers"})
+_DETECT_TRAIN_KEYS = frozenset(
+    {"epochs", "batch_size", "amp", "mixed_precision", "yolo_kwargs"}
+)
+
+
+def _reject_unknown_keys(
+    raw: dict[str, Any], allowed: frozenset[str], *, path: str
+) -> None:
+    """Raise when ``raw`` contains keys outside ``allowed``."""
+    extra = sorted(set(raw) - allowed)
+    if extra:
+        allowed_txt = ", ".join(sorted(allowed))
+        extra_txt = ", ".join(extra)
+        raise ValueError(
+            f"Unknown config key(s) under {path}: {extra_txt}. Allowed: {allowed_txt}"
+        )
+
+
+def _optional_mapping(
+    raw: dict[str, Any], key: str, *, path: str
+) -> dict[str, Any] | None:
+    """Return a nested mapping, or ``None`` when the key is omitted."""
+    if key not in raw or raw[key] in (None, ""):
+        return None
+    value = raw[key]
+    if not isinstance(value, dict):
+        raise ValueError(f"{path}.{key} must be a mapping")
+    return value
+
+
+def _reject_unknown_train_keys(raw: dict[str, Any], *, detect: bool) -> None:
+    """Reject unknown keys in a classification or YOLO train YAML.
+
+    Checks run before dataset catalog lookup so typos fail without I/O.
+    ``train.yolo_kwargs`` stays an open mapping because it is forwarded to
+    Ultralytics.
+    """
+    _reject_unknown_keys(raw, _TOP_LEVEL_KEYS, path="config")
+    experiment = _optional_mapping(raw, "experiment", path="config")
+    if experiment is not None:
+        _reject_unknown_keys(experiment, _EXPERIMENT_KEYS, path="experiment")
+    logging = _optional_mapping(raw, "logging", path="config")
+    if logging is not None:
+        _reject_unknown_keys(logging, _LOGGING_KEYS, path="logging")
+    mlflow = _optional_mapping(raw, "mlflow", path="config")
+    if mlflow is not None:
+        _reject_unknown_keys(mlflow, _MLFLOW_KEYS, path="mlflow")
+
+    model = _optional_mapping(raw, "model", path="config") or {}
+    data = _optional_mapping(raw, "data", path="config") or {}
+    train = _optional_mapping(raw, "train", path="config") or {}
+
+    if detect:
+        _reject_unknown_keys(model, _DETECT_MODEL_KEYS, path="model")
+        _reject_unknown_keys(data, _DETECT_DATA_KEYS, path="data")
+        _reject_unknown_keys(train, _DETECT_TRAIN_KEYS, path="train")
+        mixed = train.get("mixed_precision")
+        if isinstance(mixed, dict):
+            _reject_unknown_keys(
+                mixed, _MIXED_PRECISION_KEYS, path="train.mixed_precision"
+            )
+        yolo_kwargs = train.get("yolo_kwargs")
+        if yolo_kwargs is not None and not isinstance(yolo_kwargs, dict):
+            raise ValueError("train.yolo_kwargs must be a mapping")
+        if isinstance(yolo_kwargs, dict):
+            from models.training.yolo_trainer import reserved_yolo_kwargs
+
+            blocked = reserved_yolo_kwargs(yolo_kwargs)
+            if blocked:
+                raise ValueError(
+                    "train.yolo_kwargs cannot override catalog/runtime keys: "
+                    + ", ".join(blocked)
+                )
+        return
+
+    _reject_unknown_keys(model, _CLASSIFY_MODEL_KEYS, path="model")
+    freeze = model.get("freeze")
+    if isinstance(freeze, dict):
+        _reject_unknown_keys(freeze, _FREEZE_KEYS, path="model.freeze")
+    elif freeze is not None:
+        raise ValueError("model.freeze must be a mapping")
+
+    _reject_unknown_keys(data, _CLASSIFY_DATA_KEYS, path="data")
+    for dataset_key in ("train_dataset", "val_dataset"):
+        dataset = data.get(dataset_key)
+        if isinstance(dataset, dict):
+            _reject_unknown_keys(dataset, _DATASET_KEYS, path=f"data.{dataset_key}")
+    transforms = data.get("transforms")
+    if isinstance(transforms, dict):
+        _reject_unknown_keys(transforms, _TRANSFORMS_KEYS, path="data.transforms")
+
+    _reject_unknown_keys(train, _CLASSIFY_TRAIN_KEYS, path="train")
+    optimizer = train.get("optimizer")
+    if isinstance(optimizer, dict):
+        _reject_unknown_keys(optimizer, _OPTIMIZER_KEYS, path="train.optimizer")
+    scheduler = train.get("scheduler")
+    if isinstance(scheduler, dict):
+        _reject_unknown_keys(scheduler, _SCHEDULER_KEYS, path="train.scheduler")
+    mixed = train.get("mixed_precision")
+    if isinstance(mixed, dict):
+        _reject_unknown_keys(mixed, _MIXED_PRECISION_KEYS, path="train.mixed_precision")
+    grad_clip = train.get("grad_clip")
+    if isinstance(grad_clip, dict):
+        _reject_unknown_keys(grad_clip, _GRAD_CLIP_KEYS, path="train.grad_clip")
+    early = train.get("early_stopping")
+    if isinstance(early, dict):
+        _reject_unknown_keys(early, _EARLY_STOPPING_KEYS, path="train.early_stopping")
+    elif early is not None:
+        raise ValueError("train.early_stopping must be a mapping")
+
+
 # ---------------------------------------------------------------------------
 # Classification
 # ---------------------------------------------------------------------------
@@ -226,11 +386,13 @@ class DetectModelConfig:
 
 @dataclass
 class DetectDataConfig:
-    """Detection data via Ultralytics data YAML."""
+    """Detection data resolved from a catalog ``dataset_id``."""
 
+    dataset_id: str
     yolo_data_yaml: str
     image_size: int = 640
     num_workers: int = 4
+    dataset_root: str | None = None
 
 
 @dataclass
@@ -250,7 +412,7 @@ class DetectTrainConfig:
     experiment: ExperimentConfig = field(default_factory=ExperimentConfig)
     model: DetectModelConfig = field(default_factory=DetectModelConfig)
     data: DetectDataConfig = field(
-        default_factory=lambda: DetectDataConfig(yolo_data_yaml="")
+        default_factory=lambda: DetectDataConfig(dataset_id="", yolo_data_yaml="")
     )
     train: DetectTrainHyperParams = field(default_factory=DetectTrainHyperParams)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
@@ -283,9 +445,33 @@ def _parse_dataset_spec(raw: Any, default_split: str) -> DatasetSpec | None:
     if raw is None:
         return None
     try:
-        return parse_dataset_mapping(raw, default_split)
+        spec = parse_dataset_mapping(raw, default_split)
     except ValueError as exc:
         raise ValueError(f"train_dataset/val_dataset: {exc}") from exc
+    _require_train_dataset_id(spec, role="train_dataset/val_dataset")
+    return spec
+
+
+def _require_train_dataset_id(spec: DatasetSpec, *, role: str) -> None:
+    """Training jobs must reference a Postgres catalog ``dataset_id``."""
+    if not spec.dataset_id:
+        raise ValueError(
+            f"{role} requires dataset_id. Register the dataset in Postgres "
+            "(make dataset-seed or models.dataset_cli register) and pin that UUID."
+        )
+    extras = [
+        name
+        for name, value in (
+            ("slug", spec.slug),
+            ("name", spec.name),
+            ("root", spec.root),
+        )
+        if value
+    ]
+    if extras:
+        raise ValueError(
+            f"{role} must reference dataset_id only; remove {', '.join(extras)}."
+        )
 
 
 def _parse_mixed_precision_config(train_raw: dict[str, Any]) -> MixedPrecisionConfig:
@@ -386,7 +572,7 @@ def load_train_config(path: str | Path) -> TrainConfig:
     """Load a training YAML into ``ClassifyTrainConfig`` or ``DetectTrainConfig``.
 
     Dispatch is based on ``model.architecture`` (``yolo`` → detect; otherwise
-    classify). Existing YAML layouts are unchanged.
+    classify). Unknown YAML keys are rejected before dataset lookup.
 
     Args:
         path: Path to a ``.yml`` / ``.yaml`` file.
@@ -413,10 +599,12 @@ def load_train_config(path: str | Path) -> TrainConfig:
     architecture = str(model_raw.get("architecture", "resnet")).lower()
 
     if architecture in _DETECT_ARCHITECTURES:
+        _reject_unknown_train_keys(raw, detect=True)
         config = _load_detect_config(raw, config_path, architecture)
         _validate_detect_config(config)
         return config
     if architecture in _CLASSIFY_ARCHITECTURES:
+        _reject_unknown_train_keys(raw, detect=False)
         config = _load_classify_config(raw, config_path, architecture)
         _validate_classify_config(config)
         return config
@@ -515,11 +703,11 @@ def _load_detect_config(
     train_raw = _require_mapping(raw, "train")
     log_raw = _require_mapping(raw, "logging")
 
-    yolo_data_yaml = data_raw.get("yolo_data_yaml")
-    if not yolo_data_yaml:
+    dataset_id = data_raw.get("dataset_id")
+    if dataset_id in (None, ""):
         raise ValueError(
-            "YOLO configs require data.yolo_data_yaml "
-            "(Ultralytics YAML defining train/val paths)."
+            "YOLO configs require data.dataset_id. Register the YOLO dataset "
+            "in Postgres and pin that UUID."
         )
 
     model = DetectModelConfig(
@@ -529,7 +717,8 @@ def _load_detect_config(
         weights_path=model_raw.get("weights_path"),
     )
     data = DetectDataConfig(
-        yolo_data_yaml=str(yolo_data_yaml),
+        dataset_id=str(dataset_id).strip(),
+        yolo_data_yaml="",
         image_size=int(data_raw.get("image_size", 640)),
         num_workers=int(data_raw.get("num_workers", 4)),
     )
@@ -761,6 +950,20 @@ def _validate_detect_config(config: DetectTrainConfig) -> None:
         num_workers=config.data.num_workers,
     )
 
-    yaml_path = Path(config.data.yolo_data_yaml)
+    resolved = materialize_dataset_spec(
+        DatasetSpec(dataset_id=config.data.dataset_id, split="train"),
+        require_exists=True,
+    )
+    if (resolved.name or "").lower() != "yolo":
+        raise ValueError(
+            f"YOLO train dataset_id must resolve to format=yolo, got {resolved.name!r}"
+        )
+    root = Path(resolved.root or "")
+    yaml_path = root if root.suffix.lower() in {".yml", ".yaml"} else root / "data.yaml"
     if not yaml_path.exists():
-        raise FileNotFoundError(f"YOLO data YAML not found: {yaml_path}")
+        raise FileNotFoundError(
+            f"YOLO data YAML not found under catalog root {resolved.root}: {yaml_path}"
+        )
+    config.data.dataset_id = resolved.dataset_id or config.data.dataset_id
+    config.data.dataset_root = resolved.root
+    config.data.yolo_data_yaml = str(yaml_path.resolve())

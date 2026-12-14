@@ -28,6 +28,10 @@ COPY models/__init__.py /app/models/__init__.py
 COPY models/db/ /app/models/db/
 COPY configs/database.yml /app/configs/database.yml
 
+RUN useradd --system --uid 10001 --home /app --shell /usr/sbin/nologin appuser \
+    && chown -R appuser:appuser /app
+USER appuser
+
 EXPOSE 8000
 
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=5 \

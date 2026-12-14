@@ -162,6 +162,9 @@ def init_db(
 
     eng = engine if engine is not None else get_engine(settings)
     metadata.create_all(eng)
+    from models.db.migrations import apply_catalog_migrations
+
+    apply_catalog_migrations(eng)
     return eng
 
 

@@ -52,6 +52,7 @@ def _detect_params(config: DetectTrainConfig) -> dict[str, Any]:
         "image_size": config.data.image_size,
         "seed": config.experiment.seed,
         "device": config.experiment.device,
+        "dataset_id": config.data.dataset_id,
         "yolo_data_yaml": config.data.yolo_data_yaml,
     }
 
@@ -138,9 +139,10 @@ def build_train_run_spec(config: TrainConfig, summary: dict[str, Any]) -> TrainR
             checkpoint_path=checkpoint,
             params=_detect_params(config),
             metrics={},
-            dataset_name="yolo_data_yaml",
-            dataset_root=config.data.yolo_data_yaml,
+            dataset_name="yolo",
+            dataset_root=config.data.dataset_root or config.data.yolo_data_yaml,
             dataset_split="ultralytics",
+            dataset_id=config.data.dataset_id or None,
             config_path=config.source_path,
             artifacts=_artifact_pairs(output_dir),
         )

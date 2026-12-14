@@ -33,6 +33,9 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-mlops}:${POSTGRES_PASSWORD:-mlops}@postgres:5432/${POSTGRES_DB:-mlops}
       DATABASE_ENABLED: ${DATABASE_ENABLED:-true}
       DATABASE_LOAD_DOTENV: "false"
+      API_KEY: ${API_KEY:-}
+      DATASETS_ROOT: ${DATASETS_ROOT:-/app/datasets}
+      DATASETS_ALLOW_ANY_ROOT: ${DATASETS_ALLOW_ANY_ROOT:-false}
     depends_on:
       postgres:
         condition: service_healthy

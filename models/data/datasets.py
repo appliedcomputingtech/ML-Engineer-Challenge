@@ -13,6 +13,8 @@ DEFAULT_DATASET_ROOTS: dict[str, str] = {
     "cifar100": "datasets/cifar-100-python",
     "tiny_imagenet": "datasets/tiny-imagenet-200/tiny-imagenet-200",
     "image_folder": "datasets",
+    "coco_sample": "datasets/coco-sample",
+    "yolo": "datasets/coco-sample",
 }
 
 

@@ -267,9 +267,7 @@ def set_alias(
 
     # Resolve name without a row lock so the name-group lock can use one
     # ordered FOR UPDATE (avoids locking by id, then by name).
-    target = session.exec(
-        select(ModelRecord).where(ModelRecord.id == model_id)
-    ).first()
+    target = session.exec(select(ModelRecord).where(ModelRecord.id == model_id)).first()
     if target is None:
         raise ModelNotFoundError(f"Model not found: id={model_id}")
     if target.status != "active":
@@ -289,9 +287,7 @@ def set_alias(
         if locked_target is None:
             raise ModelNotFoundError(f"Model not found: id={model_id}")
         if locked_target.status != "active":
-            raise ModelAliasError(
-                f"Cannot set alias on retired model id={model_id}"
-            )
+            raise ModelAliasError(f"Cannot set alias on retired model id={model_id}")
 
         now = datetime.now(UTC)
         cleared = False
@@ -319,8 +315,7 @@ def set_alias(
     except OperationalError as exc:
         session.rollback()
         raise ModelAliasError(
-            f"Alias update failed for name={name!r} "
-            "(concurrent promote; retry)"
+            f"Alias update failed for name={name!r} (concurrent promote; retry)"
         ) from exc
     session.refresh(locked_target)
     return locked_target

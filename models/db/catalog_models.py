@@ -65,8 +65,8 @@ def register_trained_model(
     if dataset_id:
         try:
             ds_uuid = uuid.UUID(str(dataset_id))
-        except ValueError:
-            ds_uuid = None
+        except ValueError as exc:
+            raise ValueError(f"Invalid dataset_id UUID: {dataset_id!r}") from exc
     with get_session() as session:
         return create_model_record(
             session,

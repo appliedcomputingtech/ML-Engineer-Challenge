@@ -42,11 +42,14 @@ class Prediction(PredictionBase, table=True):
     __tablename__ = "predictions"
     __table_args__ = (
         Index(
-            "uq_predictions_idempotency_key",
+            "uq_predictions_model_idempotency_key",
+            "model_id",
             "idempotency_key",
             unique=True,
-            sqlite_where=text("idempotency_key IS NOT NULL"),
-            postgresql_where=text("idempotency_key IS NOT NULL"),
+            sqlite_where=text("idempotency_key IS NOT NULL AND model_id IS NOT NULL"),
+            postgresql_where=text(
+                "idempotency_key IS NOT NULL AND model_id IS NOT NULL"
+            ),
         ),
         Index(
             "uq_predictions_request_model",

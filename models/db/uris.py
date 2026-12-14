@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from urllib.parse import unquote, urlparse
+
+ENV_DATASETS_ROOT = "DATASETS_ROOT"
+ENV_DATASETS_ALLOW_ANY_ROOT = "DATASETS_ALLOW_ANY_ROOT"
 
 
 def normalize_uri(path_or_uri: str | Path, *, base: Path | None = None) -> str:
@@ -53,3 +57,38 @@ def normalize_uri(path_or_uri: str | Path, *, base: Path | None = None) -> str:
         root = base if base is not None else Path.cwd()
         path = root / path
     return str(path.resolve())
+
+
+def _env_flag(name: str, *, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def default_datasets_root() -> Path:
+    """Return the allowed local dataset root (``DATASETS_ROOT`` or ``datasets/``)."""
+    override = os.environ.get(ENV_DATASETS_ROOT)
+    if override and override.strip():
+        return Path(override.strip()).expanduser().resolve()
+    return (Path(__file__).resolve().parents[2] / "datasets").resolve()
+
+
+def assert_allowed_dataset_root(root_uri: str) -> None:
+    """Reject local dataset roots outside ``DATASETS_ROOT``.
+
+    Non-file URIs are catalog pointers and are left unchanged. Tests set
+    ``DATASETS_ALLOW_ANY_ROOT=true`` so fixtures can register ``tmp_path``.
+    """
+    if _env_flag(ENV_DATASETS_ALLOW_ANY_ROOT, default=False):
+        return
+    if "://" in root_uri and not root_uri.startswith("file:"):
+        return
+    root = Path(root_uri).expanduser().resolve()
+    allowed = default_datasets_root()
+    try:
+        root.relative_to(allowed)
+    except ValueError as exc:
+        raise ValueError(
+            f"Dataset root {root} is outside allowed DATASETS_ROOT {allowed}"
+        ) from exc

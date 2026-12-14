@@ -205,6 +205,24 @@ def _parse_model(raw: Any) -> ValidateModelConfig:
     )
 
 
+def _has_pinned_model_identity(model: ValidateModelConfig) -> bool:
+    """True when validate can resolve a specific checkpoint, not latest-by-name."""
+    if model.model_id or model.mlflow_model_version or model.mlflow_model_alias:
+        return True
+    uri = model.mlflow_model_uri
+    if not uri:
+        return False
+    from models.mlflow_tracking.resolve import parse_catalog_uri, parse_models_uri
+
+    if parse_catalog_uri(uri) is not None:
+        return True
+    try:
+        _name, version, alias = parse_models_uri(uri)
+    except ValueError:
+        return False
+    return version is not None or alias is not None
+
+
 def _parse_eval(raw: Any, *, detection: bool) -> ValidateEvalConfig:
     data = _require_mapping(raw, "eval")
     max_batches = data.get("max_batches")
@@ -315,6 +333,12 @@ def load_validate_config(path: str | Path) -> ValidateConfig:
     artifacts = _parse_artifacts(data.get("artifacts"))
     gates = _parse_gates(data.get("gates"))
     promote = bool(data.get("promote_production_ready", True))
+    if promote and not _has_pinned_model_identity(model):
+        raise ValueError(
+            "promote_production_ready requires a pinned model identity: "
+            "model.model_id, model.mlflow_model_version, model.mlflow_model_alias, "
+            "or a concrete models:/name/version URI"
+        )
 
     if detection:
         return DetectValidateConfig(

@@ -33,9 +33,7 @@ logger = logging.getLogger(__name__)
 _MODELS_URI_RE = re.compile(
     r"^models:/([^/]+)/(?:([0-9]+)|(production_ready|challenger))$"
 )
-_CATALOG_URI_RE = re.compile(
-    r"^catalog:([^/]+)/(production_ready|challenger)$"
-)
+_CATALOG_URI_RE = re.compile(r"^catalog:([^/]+)/(production_ready|challenger)$")
 
 
 @dataclass(frozen=True)
@@ -339,7 +337,9 @@ def resolve_optimize_checkpoint(
             name, alias = catalog
             mlflow_model_uri = None
         else:
-            parsed_name, parsed_version, parsed_alias = parse_models_uri(mlflow_model_uri)
+            parsed_name, parsed_version, parsed_alias = parse_models_uri(
+                mlflow_model_uri
+            )
             if parsed_alias is not None:
                 name = parsed_name
                 alias = parsed_alias

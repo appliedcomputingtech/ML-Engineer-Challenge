@@ -63,6 +63,48 @@ def test_insert_prediction_denormalizes_model(catalog_db: Path) -> None:
         assert row.confidence == 0.7
 
 
+def test_idempotency_key_is_scoped_to_model(catalog_db: Path) -> None:
+    first_model = _register(catalog_db, name="idem_a")
+    second_model = _register(catalog_db, name="idem_b")
+    assert first_model is not None and second_model is not None
+    with get_session() as session:
+        first, created1 = insert_prediction(
+            session,
+            PredictionCreate(
+                model_id=first_model.id,
+                idempotency_key="shared-key",
+                prediction={"label": 1},
+            ),
+        )
+        second, created2 = insert_prediction(
+            session,
+            PredictionCreate(
+                model_id=second_model.id,
+                idempotency_key="shared-key",
+                prediction={"label": 2},
+            ),
+        )
+        first_id = first.id
+        second_id = second.id
+        second_pred = second.prediction
+    assert created1 is True
+    assert created2 is True
+    assert first_id != second_id
+    assert second_pred == {"label": 2}
+
+
+def test_idempotency_key_requires_model_id(catalog_db: Path) -> None:
+    with get_session() as session:
+        with pytest.raises(ValueError, match="model_id"):
+            insert_prediction(
+                session,
+                PredictionCreate(
+                    idempotency_key="orphan-key",
+                    prediction={"label": 0},
+                ),
+            )
+
+
 def test_idempotency_key_returns_same_row(catalog_db: Path) -> None:
     model = _register(catalog_db, name="idem")
     assert model is not None
@@ -254,7 +296,7 @@ def api_client(catalog_db: Path) -> TestClient:
 
     reset_engine()
     init_db(load_database_settings())
-    with TestClient(app) as client:
+    with TestClient(app, headers={"X-API-Key": "test-api-key"}) as client:
         yield client
     reset_engine()
 

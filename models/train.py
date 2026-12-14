@@ -43,7 +43,7 @@ def _register_catalog_model(config: TrainConfig, summary: dict) -> dict:
 
     if isinstance(config, DetectTrainConfig):
         model_type = MODEL_TYPE_DETECTION
-        dataset_id = None
+        dataset_id = config.data.dataset_id or None
         metrics = None
     else:
         model_type = MODEL_TYPE_CLASSIFICATION

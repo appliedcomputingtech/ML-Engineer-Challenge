@@ -6,7 +6,7 @@ ML engineer take-home project: dataset tooling, model training/serving, API, and
 
 - [uv](https://docs.astral.sh/uv/) (Python package manager)
 - Python **3.12+** (pinned via `.python-version`)
-- Docker & Docker Compose (for containerized services — coming soon)
+- Docker & Docker Compose (Postgres + catalog API)
 
 ## Getting started
 
@@ -64,9 +64,7 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 ├── configs/database.yml # Operational catalog (Postgres) defaults
 ├── benchmarks/          # Aggregated comparison reports (make benchmarks)
 ├── tests/               # Test suite
-├── monitoring/          # Prometheus / Grafana configs
 ├── scripts/             # Utility scripts (download, setup, docker helpers)
-├── docs/                # Extra documentation
 ├── datasets/            # Downloaded data (gitignored)
 ├── models/artifacts/    # Train/export outputs (gitignored)
 ├── models/mlflow/       # Local MLflow DB + artifacts (gitignored)
@@ -85,7 +83,7 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 | `make db-up` | Start local Postgres via Docker Compose |
 | `make db-down` | Stop local Postgres |
 | `make db-init` | Create catalog tables (`python -m models.db`); re-run after schema adds |
-| `make dataset-seed` | Register CIFAR-100 + Tiny-ImageNet catalog defaults |
+| `make dataset-seed` | Register CIFAR-100, Tiny-ImageNet, and COCO sample catalog defaults |
 | `make dataset-list` | List registered datasets |
 | `make model-list` | List registered model records |
 | `make api-up` | Build/start Compose `postgres` + catalog `api` (waits until healthy) |
@@ -118,22 +116,39 @@ This runs `coverage run -m pytest` under `tests/`, then prints a terminal covera
 
 Training is config-driven: each experiment is a YAML file under `configs/train/`.
 
+Training jobs require Postgres. Register datasets first (`make db-up && make db-init && make dataset-seed`), then pin the catalog UUID in the train YAML.
+
 ```bash
 # Classification (ResNet / EfficientNet)
 make train CONFIG=configs/train/resnet50_cifar100.yml
 make train CONFIG=configs/train/efficientnet_b0_tiny_imagenet.yml
 
+# Detection (YOLOv8n on the COCO sample catalog row)
+make train CONFIG=configs/train/yolov8n_coco_sample.yml
+
 # Or equivalently:
 uv run python -m models.train --config configs/train/resnet50_cifar100.yml
 ```
+
+```yaml
+data:
+  train_dataset:
+    dataset_id: c726012c-7a30-5b42-9f9b-8b08e9779b7b  # cifar100@1 from dataset-seed
+    split: train
+  val_dataset:
+    dataset_id: c726012c-7a30-5b42-9f9b-8b08e9779b7b
+    split: test
+```
+
+`name` / `root` / `slug` are rejected on train configs. Copy a new UUID from `make dataset-list` after registering a custom dataset. Shipped IDs are stable `uuid5` values created by `make dataset-seed` on a new catalog. Unknown train YAML keys are errors and fail before dataset lookup.
 
 Configs load as `ClassifyTrainConfig` (`resnet` / `efficientnet`) with freeze policy, datasets, Albumentations recipes, and optimizer/scheduler/AMP/grad-clip knobs. Each run copies the train config (and transform recipe) into `output_dir` and writes checkpoints plus `metrics.json`.
 
 After a successful train, the CLI also logs an MLflow run (`stage=train`), uploads config/metrics/`best.pt`, and registers a model version named after `experiment.name`. It prints `mlflow_run_id` and `models:/<name>/<version>`. Training does **not** set the `production_ready` alias. Tracking is always on (`mlflow.enabled: false` is rejected).
 
-YOLO is available via `YoloModel` for inference on COCO sample images. Optional detection *training* is supported by `DetectTrainConfig` / `train_yolo` if you supply your own Ultralytics data YAML (`data.yolo_data_yaml`) with labels.
+YOLO train configs use `data.dataset_id` for a `format=yolo` catalog row. The loader resolves that row to `data.yaml` under the registered root (`datasets/coco-sample` after download + seed).
 
-Supported classification dataset names: `cifar100`, `tiny_imagenet`, `image_folder`. CIFAR-100 uses `split: test` as validation (no official val split). Tiny ImageNet val is loaded from `val_annotations.txt`.
+Supported classification formats: `cifar100`, `tiny_imagenet`, `image_folder`. CIFAR-100 uses `split: test` as validation (no official val split). Tiny ImageNet val is loaded from `val_annotations.txt`.
 
 ### Transform recipes
 
@@ -276,10 +291,11 @@ Postgres is the source of truth for datasets, model records, and predictions (ca
 cp .env.example .env   # optional local overrides
 make db-up             # docker compose up -d --wait postgres
 make db-init           # create catalog tables (re-run after pulling new schema)
-make dataset-seed      # register CIFAR-100 + Tiny-ImageNet defaults
+make dataset-seed      # register CIFAR-100, Tiny-ImageNet, and COCO sample defaults
 make dataset-list
 make api-up            # Compose API + Postgres → http://127.0.0.1:8000
 # or: make api-dev     # host uvicorn (uses DATABASE_URL → localhost)
+# Mutating routes require API_KEY (set it in .env).
 curl -s http://127.0.0.1:8000/health | jq .
 ```
 
@@ -298,7 +314,7 @@ curl -s 'http://127.0.0.1:8000/datasets/by-slug/cifar100?version=1' | jq .
 
 `root_uri` values are stored as **absolute** paths. Unit tests use SQLite so CI does not require Docker. Helpers live in `models/db/` (`Dataset` table, repositories, `seed_default_datasets`, `normalize_uri`).
 
-Train / validate / optimize / drift / ab / regression configs can reference the catalog:
+Training configs must reference a catalog `dataset_id`. Validate / optimize / drift / A/B / regression may still use `slug` or path fallback:
 
 ```yaml
 eval:
@@ -307,10 +323,9 @@ eval:
     version: "1"
     split: val
 # or: dataset_id: "<uuid>"
-# path fallback still works: name: tiny_imagenet + root: datasets/...
 ```
 
-Sample configs [`configs/train/efficientnet_b0_tiny_imagenet.yml`](configs/train/efficientnet_b0_tiny_imagenet.yml) and [`configs/validate/efficientnet_b0_tiny_imagenet.yml`](configs/validate/efficientnet_b0_tiny_imagenet.yml) use `slug` (requires `make dataset-seed`). YOLO detection still uses `yolo_data_yaml` (not a catalog `format=yolo` row yet).
+Shipped train configs pin seed IDs (`make dataset-seed`). Validate sample [`configs/validate/efficientnet_b0_tiny_imagenet.yml`](configs/validate/efficientnet_b0_tiny_imagenet.yml) still uses `slug`. YOLO train uses catalog `format=yolo`; optimize/validate calibration can still point at `yolo_data_yaml`.
 
 ### Model records (Postgres SoT)
 
@@ -329,6 +344,7 @@ After `make db-init` (creates the `predictions` table), log inference results ke
 ```bash
 curl -s -X POST http://127.0.0.1:8000/predictions \
   -H 'Content-Type: application/json' \
+  -H "X-API-Key: ${API_KEY}" \
   -d '{"model_id":"<uuid>","idempotency_key":"req-1","prediction":{"label":3},"confidence":0.91,"latency_ms":12.5}' | jq .
 
 curl -s 'http://127.0.0.1:8000/predictions?model_id=<uuid>' | jq .
@@ -349,6 +365,7 @@ uv run python -m models.model_cli promote --id "$MODEL_ID" --alias production_re
 
 curl -s -X POST http://127.0.0.1:8000/predictions \
   -H 'Content-Type: application/json' \
+  -H "X-API-Key: ${API_KEY}" \
   -d "{\"model_id\":\"$MODEL_ID\",\"idempotency_key\":\"e2e-1\",\"prediction\":{\"label\":0}}" | jq .
 ```
 

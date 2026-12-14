@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlmodel import Session
 
+from api.auth import require_api_key
 from api.deps import get_db_session
 from models.db.repositories.datasets import (
     DatasetAlreadyExistsError,
@@ -24,7 +25,12 @@ router = APIRouter(prefix="/datasets", tags=["datasets"])
 DbSession = Annotated[Session, Depends(get_db_session)]
 
 
-@router.post("", response_model=DatasetRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=DatasetRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_api_key)],
+)
 def register_dataset(payload: DatasetCreate, session: DbSession) -> DatasetRead:
     """Register a dataset in the operational catalog."""
     try:

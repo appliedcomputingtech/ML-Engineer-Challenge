@@ -126,7 +126,7 @@ def _cmd_seed(args: argparse.Namespace) -> int:
                 require_exists=args.require_exists,
             )
             payloads = [_dataset_to_dict(r) for r in rows]
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, RuntimeError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
     if args.json:
@@ -195,7 +195,7 @@ def build_parser() -> argparse.ArgumentParser:
     seed = sub.add_parser(
         "seed",
         parents=[shared],
-        help="Register CIFAR-100 and Tiny-ImageNet defaults",
+        help="Register CIFAR-100, Tiny-ImageNet, and COCO sample defaults",
     )
     seed.add_argument(
         "--require-exists",

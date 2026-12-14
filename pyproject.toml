@@ -15,6 +15,7 @@ dependencies = [
     "pyyaml>=6.0.4",
     "requests>=2.34.2",
     "scikit-learn>=1.5",
+    "scipy>=1.14",
     "sqlmodel>=0.0.22",
     "torch>=2.15.0",
     "torchvision>=0.29.2",
@@ -75,6 +76,7 @@ select = [
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
+"api/routes/**" = ["B008"]  # FastAPI Query()/Depends() defaults
 "tests/**" = ["D"]
 "scripts/**" = ["D"]
 "__init__.py" = ["D104"]  # allow empty package docstrings

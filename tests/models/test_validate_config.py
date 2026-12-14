@@ -67,6 +67,34 @@ def test_load_classify_validate_config(tmp_path: Path):
     assert config.promote_production_ready is False
 
 
+def test_promote_requires_pinned_model_identity(tmp_path: Path):
+    data_root = _write_image_folder(tmp_path / "images")
+    cfg_path = tmp_path / "unpinned.yml"
+    cfg_path.write_text(
+        yaml.dump(
+            {
+                "experiment": {"name": "x", "output_dir": str(tmp_path / "o")},
+                "model": {
+                    "architecture": "resnet",
+                    "variant": "resnet18",
+                    "num_classes": 2,
+                    "mlflow_model_name": "demo",
+                },
+                "eval": {
+                    "dataset": {
+                        "name": "image_folder",
+                        "root": str(data_root),
+                        "split": "val",
+                    }
+                },
+                "promote_production_ready": True,
+            }
+        )
+    )
+    with pytest.raises(ValueError, match="pinned model identity"):
+        load_validate_config(cfg_path)
+
+
 def test_load_requires_mlflow_identity(tmp_path: Path):
     data_root = _write_image_folder(tmp_path / "images")
     cfg_path = tmp_path / "bad.yml"
@@ -105,6 +133,7 @@ def test_apply_model_uri_override(tmp_path: Path):
                     "variant": "efficientnet_b0",
                     "num_classes": 2,
                     "mlflow_model_name": "demo",
+                    "mlflow_model_version": "1",
                 },
                 "eval": {
                     "dataset": {

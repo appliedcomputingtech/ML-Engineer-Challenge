@@ -219,7 +219,7 @@ def api_client(catalog_db: Path) -> TestClient:
 
     reset_engine()
     init_db(load_database_settings())
-    with TestClient(app) as client:
+    with TestClient(app, headers={"X-API-Key": "test-api-key"}) as client:
         yield client
     reset_engine()
 

@@ -7,7 +7,8 @@ download_all_datasets: ## Create datasets/ (if needed) and download all datasets
 	uv run python scripts/download_datasets.py --dataset all --data-dir datasets
 
 lint: ## Run ruff + docstring coverage on first-party packages
-	uv run ruff check --fix models api
+	uv run ruff check models api
+	uv run ruff format --check models api
 	uv run interrogate models api
 
 format: ## Format code with ruff
@@ -58,7 +59,7 @@ db-down: ## Stop local Postgres
 db-init: ## Create catalog tables (requires DATABASE_URL / configs/database.yml)
 	uv run python -m models.db
 
-dataset-seed: ## Register CIFAR-100 + Tiny-ImageNet catalog defaults
+dataset-seed: ## Register CIFAR-100, Tiny-ImageNet, and COCO sample catalog defaults
 	uv run python -m models.dataset_cli seed
 
 dataset-list: ## List registered datasets

@@ -8,6 +8,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlmodel import Session
 
+from api.auth import require_api_key
 from api.deps import get_db_session
 from models.db.repositories.datasets import DatasetNotFoundError
 from models.db.repositories.models import ModelNotFoundError
@@ -32,7 +33,12 @@ def _read(row: Any) -> PredictionRead:
     return PredictionRead.model_validate(row)
 
 
-@router.post("", response_model=PredictionRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=PredictionRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_api_key)],
+)
 def create_prediction(
     payload: PredictionCreate,
     response: Response,
@@ -56,16 +62,24 @@ def create_prediction(
     return _read(row)
 
 
+def _batch_status(results: list[tuple[object, bool]]) -> int:
+    if results and all(not created for _row, created in results):
+        return status.HTTP_200_OK
+    return status.HTTP_201_CREATED
+
+
 @router.post(
     "/batch",
     response_model=list[PredictionRead],
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_api_key)],
 )
 def create_predictions_batch(
     payload: PredictionBatchCreate,
+    response: Response,
     session: DbSession,
 ) -> list[PredictionRead]:
-    """Log many predictions in one transaction; each item is independently idempotent."""
+    """Log many predictions in one transaction with per-item idempotency."""
     if not payload.items:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -83,6 +97,7 @@ def create_predictions_batch(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
+    response.status_code = _batch_status(results)
     return [_read(row) for row, _created in results]
 
 
