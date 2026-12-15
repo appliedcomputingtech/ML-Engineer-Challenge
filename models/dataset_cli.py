@@ -8,6 +8,7 @@ import sys
 
 from models.db.repositories.datasets import (
     DatasetAlreadyExistsError,
+    DatasetHashMismatchError,
     DatasetNotFoundError,
     create_dataset,
     get_dataset_by_id,
@@ -58,7 +59,7 @@ def _cmd_register(args: argparse.Namespace) -> int:
         except DatasetAlreadyExistsError as exc:
             print(str(exc), file=sys.stderr)
             return 1
-        except ValueError as exc:
+        except (DatasetHashMismatchError, FileNotFoundError, ValueError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
     if args.json:
@@ -123,10 +124,10 @@ def _cmd_seed(args: argparse.Namespace) -> int:
         try:
             rows = seed_default_datasets(
                 session,
-                require_exists=args.require_exists,
+                require_exists=not args.allow_missing,
             )
             payloads = [_dataset_to_dict(r) for r in rows]
-        except (FileNotFoundError, RuntimeError) as exc:
+        except (DatasetHashMismatchError, FileNotFoundError, RuntimeError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
     if args.json:
@@ -198,9 +199,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Register CIFAR-100, Tiny-ImageNet, and COCO sample defaults",
     )
     seed.add_argument(
+        "--allow-missing",
+        action="store_true",
+        help="Skip default roots that are missing on disk",
+    )
+    seed.add_argument(
         "--require-exists",
         action="store_true",
-        help="Fail if default roots are missing on disk",
+        help="Fail if default roots are missing on disk (default)",
     )
     seed.set_defaults(func=_cmd_seed)
 

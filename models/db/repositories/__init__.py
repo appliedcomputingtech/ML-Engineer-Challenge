@@ -2,11 +2,15 @@
 
 from models.db.repositories.datasets import (
     DatasetAlreadyExistsError,
+    DatasetHashMismatchError,
+    DatasetImmutableError,
     DatasetNotFoundError,
     create_dataset,
+    delete_dataset,
     get_dataset_by_id,
     get_dataset_by_slug_version,
     list_datasets,
+    update_dataset,
 )
 from models.db.repositories.files import (
     CatalogFileNotFoundError,
@@ -53,6 +57,8 @@ from models.db.repositories.training_runs import (
 __all__ = [
     "CatalogFileNotFoundError",
     "DatasetAlreadyExistsError",
+    "DatasetHashMismatchError",
+    "DatasetImmutableError",
     "DatasetNotFoundError",
     "FileHashMismatchError",
     "FileImmutableError",
@@ -63,6 +69,7 @@ __all__ = [
     "TrainingRunStateError",
     "clear_alias",
     "create_dataset",
+    "delete_dataset",
     "create_model_record",
     "create_training_run",
     "delete_file",
@@ -87,6 +94,7 @@ __all__ = [
     "mark_training_run_succeeded",
     "retire_model",
     "set_alias",
+    "update_dataset",
     "update_file",
     "update_mlflow_mirror",
     "verify_file",

@@ -118,7 +118,7 @@ This runs `coverage run -m pytest` under `tests/`, then prints a terminal covera
 
 Training is config-driven: each experiment is a YAML file under `configs/train/`.
 
-Training jobs require Postgres. Register datasets first (`make db-up && make db-init && make dataset-seed`), then pin the catalog UUID in the train YAML.
+Training jobs require Postgres. Download datasets, then register them (`make download_all_datasets && make db-up && make db-init && make dataset-seed`) and pin the catalog UUID in the train YAML.
 
 ```bash
 # Classification (ResNet / EfficientNet)
@@ -138,7 +138,7 @@ data:
     dataset_id: c726012c-7a30-5b42-9f9b-8b08e9779b7b  # cifar100@1 from dataset-seed
     split: train
   val_dataset:
-    dataset_id: c726012c-7a30-5b42-9f9b-8b08e9779b7b
+    dataset_id: c61c706e-162f-5ef9-a8f1-62150d458ed9  # cifar100_test@1 from dataset-seed
     split: test
 ```
 
@@ -317,6 +317,8 @@ curl -s 'http://127.0.0.1:8000/datasets/by-slug/cifar100?version=1' | jq .
 ```
 
 `root_uri` values are stored as **absolute** paths. Unit tests use SQLite so CI does not require Docker. Helpers live in `models/db/` (`Dataset` table, repositories, `seed_default_datasets`, `normalize_uri`).
+
+Dataset rows are append-only versions. Registering the same slug with identical bytes returns the existing `dataset_id`. Changed content keeps a requested free `version`, otherwise allocates N+1 and a new UUID; `make dataset-list` is the source for that id. Updates, deletes, and Postgres `TRUNCATE` are rejected. Resolve and train recompute `content_hash` and fail if the registered root changed on disk. Seed requires dataset roots to exist (`make download_all_datasets` first); `--allow-missing` skips absent defaults so a later seed after download can pin version 1 to the real bytes. CIFAR-100 seed creates separate `cifar100` (train) and `cifar100_test` (val) rows. Re-run `make db-init` after pulling this schema.
 
 The catalog also keeps an append-only `files` table. `store_file` hashes a local path with SHA-256 and reuses an existing row for the same `(kind, sha256)`. Reuse is content-addressed: a second path with the same bytes returns the original row even if the first URI is gone. `verify_file` recomputes the digest of the stored URI and fails if those on-disk bytes changed. After `make train`, configs, recipes, `metrics.json`, and `best.pt` are hashed into this table. Re-run `make db-init` after pulling this schema so the `files` table, CHECK constraints, and immutability triggers exist.
 

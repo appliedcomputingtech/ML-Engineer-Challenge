@@ -9,7 +9,11 @@ from typing import Any
 
 from models.data.datasets import resolve_dataset_root
 from models.data.specs import DatasetSpec
-from models.db.repositories.datasets import DatasetNotFoundError
+from models.db.repositories.datasets import (
+    DatasetNotFoundError,
+    get_dataset_by_id,
+    verify_dataset_row,
+)
 from models.db.session import get_session
 from models.db.settings import load_database_settings
 
@@ -96,16 +100,20 @@ def _lookup_catalog_row(*, dataset_id: str | None, slug: str | None, version: st
             try:
                 from models.db.repositories.datasets import get_dataset_by_id
 
-                return get_dataset_by_id(session, uid)
+                row = get_dataset_by_id(session, uid)
             except DatasetNotFoundError as exc:
                 raise FileNotFoundError(str(exc)) from exc
+            session.expunge(row)
+            return row
         assert slug is not None
         try:
             from models.db.repositories.datasets import get_dataset_by_slug_version
 
-            return get_dataset_by_slug_version(session, slug, version)
+            row = get_dataset_by_slug_version(session, slug, version)
         except DatasetNotFoundError as exc:
             raise FileNotFoundError(str(exc)) from exc
+        session.expunge(row)
+        return row
 
 
 def resolve_dataset_spec(
@@ -128,6 +136,7 @@ def resolve_dataset_spec(
     Raises:
         ValueError: Invalid / incomplete spec.
         FileNotFoundError: Catalog row or disk root missing.
+        DatasetHashMismatchError: Catalog bytes no longer match ``content_hash``.
         RuntimeError: Catalog ref used while database is disabled.
     """
     split = (spec.split or "train").strip() or "train"
@@ -150,6 +159,11 @@ def resolve_dataset_spec(
                 f"Catalog dataset root not found on disk: {row.root_uri} "
                 f"(slug={row.slug!r} version={row.version!r})."
             )
+        if root_path.exists():
+            with get_session() as session:
+                attached = get_dataset_by_id(session, row.id)
+                row = verify_dataset_row(session, attached)
+                session.expunge(row)
         # Explicit YAML root overrides catalog pointer when both are set.
         if spec.root:
             root_path = resolve_dataset_root(fmt, spec.root)

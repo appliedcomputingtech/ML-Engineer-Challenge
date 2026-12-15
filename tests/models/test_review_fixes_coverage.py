@@ -373,12 +373,15 @@ def test_dataset_and_model_cli_text_and_errors(
                 str(root),
             ]
         )
-        == 1
+        == 0
     )
     assert dataset_cli_main(["list"]) == 0
     assert dataset_cli_main(["get", "--slug", "cli_text"]) == 0
     assert dataset_cli_main(["get"]) == 2
     assert dataset_cli_main(["get", "--slug", "missing"]) == 1
+    from tests.models.conftest import ensure_default_dataset_roots
+
+    ensure_default_dataset_roots(Path.cwd())
     assert dataset_cli_main(["seed"]) == 0
 
     model = register_trained_model(

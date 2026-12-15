@@ -123,19 +123,10 @@ def test_catalog_disabled_fails(
 def test_train_yaml_slug_loads_when_seeded(catalog_db: Path) -> None:
     # Point seed roots at real default paths if present; else create stubs.
     with get_session() as session:
-        seed_default_datasets(session, require_exists=False, base=Path.cwd())
-        # Ensure roots exist for materialize(require_exists=True)
-        for slug in ("cifar100", "tiny_imagenet", "coco_sample"):
-            from models.db.repositories.datasets import get_dataset_by_slug_version
+        from tests.models.conftest import ensure_default_dataset_roots
 
-            row = get_dataset_by_slug_version(session, slug, "1")
-            Path(row.root_uri).mkdir(parents=True, exist_ok=True)
-            if slug == "coco_sample":
-                data_yaml = Path(row.root_uri) / "data.yaml"
-                if not data_yaml.exists():
-                    data_yaml.write_text(
-                        "path: .\ntrain: images\nval: images\nnames: {0: obj}\n"
-                    )
+        ensure_default_dataset_roots(catalog_db)
+        seed_default_datasets(session, require_exists=True, base=catalog_db)
 
     config = load_train_config("configs/train/efficientnet_b0_tiny_imagenet.yml")
     assert config.data.train_dataset is not None
@@ -150,11 +141,10 @@ def test_train_yaml_slug_loads_when_seeded(catalog_db: Path) -> None:
 
 def test_validate_yaml_slug_loads_when_seeded(catalog_db: Path) -> None:
     with get_session() as session:
-        seed_default_datasets(session, require_exists=False, base=Path.cwd())
-        from models.db.repositories.datasets import get_dataset_by_slug_version
+        from tests.models.conftest import ensure_default_dataset_roots
 
-        row = get_dataset_by_slug_version(session, "tiny_imagenet", "1")
-        Path(row.root_uri).mkdir(parents=True, exist_ok=True)
+        ensure_default_dataset_roots(catalog_db)
+        seed_default_datasets(session, require_exists=True, base=catalog_db)
 
     config = load_validate_config("configs/validate/efficientnet_b0_tiny_imagenet.yml")
     assert config.eval.dataset.name == "tiny_imagenet"

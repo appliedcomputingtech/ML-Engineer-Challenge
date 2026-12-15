@@ -5,15 +5,16 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlmodel import Session
 
 from api.auth import require_api_key
 from api.deps import get_db_session
 from models.db.repositories.datasets import (
     DatasetAlreadyExistsError,
+    DatasetHashMismatchError,
     DatasetNotFoundError,
-    create_dataset,
+    create_dataset_with_status,
     get_dataset_by_id,
     get_dataset_by_slug_version,
     list_datasets,
@@ -31,21 +32,30 @@ DbSession = Annotated[Session, Depends(get_db_session)]
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(require_api_key)],
 )
-def register_dataset(payload: DatasetCreate, session: DbSession) -> DatasetRead:
+def register_dataset(
+    payload: DatasetCreate, session: DbSession, response: Response
+) -> DatasetRead:
     """Register a dataset in the operational catalog."""
     try:
-        row = create_dataset(session, payload)
+        result = create_dataset_with_status(session, payload)
     except DatasetAlreadyExistsError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
-    except ValueError as exc:
+    except FileNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
-    return DatasetRead.model_validate(row)
+    except (DatasetHashMismatchError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+    if not result.created:
+        response.status_code = status.HTTP_200_OK
+    return DatasetRead.model_validate(result.row)
 
 
 @router.get("", response_model=list[DatasetRead])

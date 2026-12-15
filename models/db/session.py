@@ -158,6 +158,7 @@ def init_db(
         Engine used for ``create_all``.
     """
     # Register ORM immutability listeners, then import tables for metadata.
+    import models.db.repositories.datasets  # noqa: F401
     import models.db.repositories.files  # noqa: F401
     import models.db.tables  # noqa: F401
 

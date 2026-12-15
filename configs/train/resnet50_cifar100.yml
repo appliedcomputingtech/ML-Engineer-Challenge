@@ -18,12 +18,12 @@ model:
     unfreeze_modules: []
 
 data:
-  # Catalog IDs from `make dataset-seed` (stable for cifar100@1).
+  # Catalog IDs from `make dataset-seed` (stable for cifar100@1 / cifar100_test@1).
   train_dataset:
     dataset_id: c726012c-7a30-5b42-9f9b-8b08e9779b7b
     split: train
   val_dataset:
-    dataset_id: c726012c-7a30-5b42-9f9b-8b08e9779b7b
+    dataset_id: c61c706e-162f-5ef9-a8f1-62150d458ed9
     split: test   # CIFAR-100 has no official val; use test as val
   image_size: 224
   num_workers: 4

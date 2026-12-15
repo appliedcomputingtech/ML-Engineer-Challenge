@@ -9,6 +9,7 @@ import yaml
 
 from models.db.seed import (
     CIFAR100_DATASET_ID,
+    CIFAR100_TEST_DATASET_ID,
     COCO_SAMPLE_DATASET_ID,
     TINY_IMAGENET_DATASET_ID,
 )
@@ -30,6 +31,7 @@ def test_load_resnet_sample_config(seeded_catalog: dict[str, str]):
     assert config.data.train_dataset.dataset_id == str(CIFAR100_DATASET_ID)
     assert config.data.val_dataset is not None
     assert config.data.val_dataset.split == "test"
+    assert config.data.val_dataset.dataset_id == str(CIFAR100_TEST_DATASET_ID)
     assert config.model.freeze.backbone is True
     assert config.data.transforms.recipe == "cifar100_classify"
     assert not config.is_yolo

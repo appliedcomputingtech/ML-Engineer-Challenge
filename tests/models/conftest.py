@@ -97,24 +97,33 @@ def register_catalog_dataset(
         return str(row.id)
 
 
+def ensure_default_dataset_roots(base: Path | None = None) -> None:
+    """Create shipped dataset roots so seed hashes real on-disk trees."""
+    from models.data.datasets import DEFAULT_DATASET_ROOTS
+
+    root = base if base is not None else Path.cwd()
+    for key in ("cifar100", "tiny_imagenet", "coco_sample"):
+        path = (root / DEFAULT_DATASET_ROOTS[key]).resolve()
+        path.mkdir(parents=True, exist_ok=True)
+        if key == "coco_sample":
+            data_yaml = path / "data.yaml"
+            if not data_yaml.exists():
+                data_yaml.write_text(
+                    "path: .\ntrain: images\nval: images\nnames: {0: obj}\n"
+                )
+
+
 @pytest.fixture
 def seeded_catalog(catalog_db: Path) -> dict[str, str]:
-    """Seed shipped datasets and ensure their roots exist on disk."""
+    """Seed shipped datasets after their roots exist on disk."""
     from models.db.seed import seed_default_datasets
     from models.db.session import get_session
 
+    ensure_default_dataset_roots(catalog_db)
     ids: dict[str, str] = {}
     with get_session() as session:
-        rows = seed_default_datasets(session, require_exists=False, base=Path.cwd())
+        rows = seed_default_datasets(session, require_exists=True, base=catalog_db)
         for row in rows:
-            root = Path(row.root_uri)
-            root.mkdir(parents=True, exist_ok=True)
-            if row.format == "yolo":
-                data_yaml = root / "data.yaml"
-                if not data_yaml.exists():
-                    data_yaml.write_text(
-                        "path: .\ntrain: images\nval: images\nnames: {0: obj}\n"
-                    )
             ids[row.slug] = str(row.id)
     return ids
 

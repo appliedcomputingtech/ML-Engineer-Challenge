@@ -33,6 +33,8 @@ def apply_catalog_migrations(engine: Engine) -> None:
     if "files" in tables:
         _ensure_file_check_constraints(engine)
         _ensure_file_immutability_triggers(engine)
+    if "datasets" in tables:
+        _ensure_dataset_immutability_triggers(engine)
     if "model_records" in tables:
         _ensure_model_artifact_file_id(engine)
     if "training_runs" in tables:
@@ -311,6 +313,68 @@ def _ensure_training_run_status_check(engine: Engine) -> None:
                 "ON training_runs (config_hash)"
             )
         )
+
+
+def _ensure_dataset_immutability_triggers(engine: Engine) -> None:
+    """Install UPDATE/DELETE/TRUNCATE guards on ``datasets``."""
+    dialect = engine.dialect.name
+    with engine.begin() as conn:
+        if dialect == "sqlite":
+            conn.execute(text("DROP TRIGGER IF EXISTS datasets_no_update"))
+            conn.execute(text("DROP TRIGGER IF EXISTS datasets_no_delete"))
+            conn.execute(
+                text(
+                    "CREATE TRIGGER datasets_no_update "
+                    "BEFORE UPDATE ON datasets "
+                    "BEGIN SELECT RAISE(ABORT, "
+                    "'dataset catalog rows are immutable'); END"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE TRIGGER datasets_no_delete "
+                    "BEFORE DELETE ON datasets "
+                    "BEGIN SELECT RAISE(ABORT, "
+                    "'dataset catalog rows are immutable'); END"
+                )
+            )
+            return
+        if dialect == "postgresql":
+            conn.execute(
+                text(
+                    "CREATE OR REPLACE FUNCTION datasets_forbid_mutation() "
+                    "RETURNS trigger LANGUAGE plpgsql AS $$ "
+                    "BEGIN "
+                    "RAISE EXCEPTION 'dataset catalog rows are immutable'; "
+                    "END; $$"
+                )
+            )
+            conn.execute(text("DROP TRIGGER IF EXISTS datasets_no_update ON datasets"))
+            conn.execute(text("DROP TRIGGER IF EXISTS datasets_no_delete ON datasets"))
+            conn.execute(
+                text(
+                    "CREATE TRIGGER datasets_no_update "
+                    "BEFORE UPDATE ON datasets "
+                    "FOR EACH ROW EXECUTE PROCEDURE datasets_forbid_mutation()"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE TRIGGER datasets_no_delete "
+                    "BEFORE DELETE ON datasets "
+                    "FOR EACH ROW EXECUTE PROCEDURE datasets_forbid_mutation()"
+                )
+            )
+            conn.execute(
+                text("DROP TRIGGER IF EXISTS datasets_no_truncate ON datasets")
+            )
+            conn.execute(
+                text(
+                    "CREATE TRIGGER datasets_no_truncate "
+                    "BEFORE TRUNCATE ON datasets "
+                    "FOR EACH STATEMENT EXECUTE PROCEDURE datasets_forbid_mutation()"
+                )
+            )
 
 
 def _ensure_file_immutability_triggers(engine: Engine) -> None:
