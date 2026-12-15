@@ -12,12 +12,13 @@ from scipy.special import softmax
 
 from models.architectures.efficientnet import EfficientNetModel
 from models.architectures.resnet import ResNetModel
-from models.job_lineage import persist_job_end, persist_job_start
+from models.job_lineage import persist_job_end, persist_job_resolved, persist_job_start
 from models.mlflow_tracking.lineage import MODEL_TYPE_CLASSIFICATION
 from models.mlflow_tracking.resolve import resolve_optimize_checkpoint
 from models.mlflow_tracking.settings import MlflowSettings
 from models.mlflow_tracking.stage_runs import DriftRunSpec, log_drift_run
 from models.optimization.formats import write_json
+from models.training.git_state import GitState
 from models.validation.classify_eval import (
     build_eval_loader,
     collect_pytorch_logits_and_embeddings,
@@ -171,11 +172,63 @@ def run_drift(
     config: DriftConfig,
     *,
     settings: MlflowSettings | None = None,
+    git: GitState | None = None,
+    reproducible: bool | None = None,
 ) -> dict[str, Any]:
     """Execute drift detection; never moves registry aliases."""
     output_dir = Path(config.experiment.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    persist_job_start(config)
+    handle = persist_job_start(
+        config, stage="drift", git=git, reproducible=reproducible
+    )
+    summary: dict[str, Any] | None = None
+    error: BaseException | None = None
+    extra_files: list[Path] = []
+    for maybe in (
+        config.current.embeddings_path,
+        config.current.scores_path,
+        config.current.predictions_path,
+        getattr(config.embedding_model, "weights_path", None)
+        if config.embedding_model
+        else None,
+        getattr(config.prediction_model, "weights_path", None)
+        if config.prediction_model
+        else None,
+    ):
+        if maybe:
+            extra_files.append(Path(str(maybe)))
+    try:
+        summary = _run_drift_body(
+            config,
+            output_dir=output_dir,
+            handle=handle,
+            settings=settings,
+            extra_files=extra_files,
+        )
+        return summary
+    except BaseException as exc:
+        error = exc
+        raise
+    finally:
+        persist_job_end(
+            output_dir,
+            handle=handle,
+            summary=summary,
+            error=error,
+            artifact_roots=[output_dir],
+            extra_files=extra_files,
+        )
+
+
+def _run_drift_body(
+    config: DriftConfig,
+    *,
+    output_dir: Path,
+    handle,
+    settings: MlflowSettings | None,
+    extra_files: list[Path],
+) -> dict[str, Any]:
+    """Load the reference window, score drift, and write the report."""
     if config.source_path is not None:
         shutil.copy2(config.source_path, output_dir / "drift_config.yml")
 
@@ -192,6 +245,14 @@ def run_drift(
         embedding_model_identity(config.prediction_model)
         if config.prediction_model is not None
         else None
+    )
+    persist_job_resolved(
+        handle,
+        config,
+        extra={
+            "embedding_model_uri": emb_identity,
+            "prediction_model_uri": pred_identity,
+        },
     )
     emb_model: torch.nn.Module | None = None
     pred_model: torch.nn.Module | None = None
@@ -511,5 +572,13 @@ def run_drift(
     )
     summary["mlflow_run_id"] = tracking.run_id
     write_json(report_path, summary)
-    persist_job_end(output_dir)
+    persist_job_resolved(
+        handle,
+        config,
+        extra={
+            "embedding_model_uri": emb_identity,
+            "prediction_model_uri": pred_identity,
+            "reference_run_id": reference.run_id,
+        },
+    )
     return summary

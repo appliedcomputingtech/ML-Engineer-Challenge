@@ -41,11 +41,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     """Load config, run A/B, exit 0 if challenger wins (or compare completes)."""
     args = parse_args(argv)
-    if inspect_job_git(allow_dirty=args.allow_dirty) is None:
+    inspected = inspect_job_git(allow_dirty=args.allow_dirty)
+    if inspected is None:
         print(
             "Refusing to run on a dirty git tree. Commit changes or pass --allow-dirty."
         )
         return 1
+    git, reproducible = inspected
     config = load_ab_test_config(args.config)
 
     print(f"Loaded config: {config.source_path}")
@@ -53,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Architecture: {config.architecture} / {config.variant}")
     print(f"promote={config.promote} alpha={config.alpha}")
 
-    summary = run_ab_test(config)
+    summary = run_ab_test(config, git=git, reproducible=reproducible)
     print("A/B test complete.")
     print(json.dumps(summary, indent=2, default=str))
 

@@ -345,12 +345,37 @@ def _parse_artifacts(raw: Any) -> list[str]:
     return artifacts
 
 
-def load_validate_config(path: str | Path) -> ValidateConfig:
-    """Load a classify or detect validate YAML."""
+def load_validate_config(
+    path: str | Path, *, model_uri: str | None = None
+) -> ValidateConfig:
+    """Load a classify or detect validate YAML.
+
+    Args:
+        path: Path to a validate YAML file.
+        model_uri: Optional ``models:/name/version`` override applied before
+            identity checks so CLI ``--model-uri`` can supply a missing pin.
+    """
     path = Path(path)
     raw = yaml.safe_load(path.read_text())
     data = _require_mapping(raw, "validate config")
     _reject_disabled_mlflow(data)
+
+    if model_uri:
+        model_raw = data.get("model")
+        if not isinstance(model_raw, dict):
+            model_raw = {}
+        data = {
+            **data,
+            "model": {
+                **model_raw,
+                "weights_path": None,
+                "model_id": None,
+                "mlflow_model_uri": model_uri,
+                "mlflow_model_name": None,
+                "mlflow_model_version": None,
+                "mlflow_model_alias": None,
+            },
+        }
 
     exp_raw = _require_mapping(data.get("experiment"), "experiment")
     experiment = ValidateExperimentConfig(
@@ -360,10 +385,10 @@ def load_validate_config(path: str | Path) -> ValidateConfig:
     )
     model = _parse_model(data.get("model"))
     _reject_validate_keys(data, detection=model.architecture in _DETECT_ARCHITECTURES)
-    if not (model.mlflow_model_uri or model.mlflow_model_name):
+    if not (model.mlflow_model_uri or model.mlflow_model_name or model.model_id):
         raise ValueError(
-            "Validate requires model.mlflow_model_uri or model.mlflow_model_name "
-            "(or CLI --model-uri)"
+            "Validate requires model.model_id, model.mlflow_model_uri, or "
+            "model.mlflow_model_name (or CLI --model-uri)"
         )
 
     detection = model.architecture in _DETECT_ARCHITECTURES

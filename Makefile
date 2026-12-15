@@ -1,6 +1,6 @@
 # ML Engineer Challenge
 
-.PHONY: download_all_datasets lint format docstrings tests check-all train optimize benchmarks validate ab_test drift regression db-up db-down db-init dataset-seed dataset-list model-list run-list api-dev api-up api-down
+.PHONY: download_all_datasets lint format docstrings tests check-all train optimize benchmarks validate ab_test drift regression db-up db-down db-init dataset-seed dataset-list model-list run-list job-list api-dev api-up api-down
 
 download_all_datasets: ## Create datasets/ (if needed) and download all datasets
 	mkdir -p datasets
@@ -70,6 +70,9 @@ model-list: ## List registered model records
 
 run-list: ## List catalog training runs
 	uv run python -m models.run_cli list
+
+job-list: ## List catalog later-job runs (optimize/validate/A-B/drift/regression)
+	uv run python -m models.job_cli list
 
 api-dev: ## Run catalog API locally (uvicorn; expects Postgres on DATABASE_URL)
 	uv run uvicorn api.main:app --reload --host 0.0.0.0 --port 8000

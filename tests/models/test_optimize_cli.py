@@ -28,7 +28,10 @@ def test_main_prints_summary_and_skipped(capsys):
         code = main(["--config", "configs/optimize/eff.yml", "--allow-dirty"])
 
     assert code == 0
-    mocked.assert_called_once_with("configs/optimize/eff.yml", model_uri=None)
+    mocked.assert_called_once()
+    assert mocked.call_args.args[0] == "configs/optimize/eff.yml"
+    assert mocked.call_args.kwargs["model_uri"] is None
+    assert mocked.call_args.kwargs["git"] is not None
     out = capsys.readouterr().out
     assert "Optimization complete." in out
     assert "engine_fp16" in out
@@ -69,9 +72,9 @@ def test_main_passes_model_uri(capsys):
             )
             == 0
         )
-    mocked.assert_called_once_with(
-        "configs/optimize/eff.yml", model_uri="models:/demo/1"
-    )
+    mocked.assert_called_once()
+    assert mocked.call_args.args[0] == "configs/optimize/eff.yml"
+    assert mocked.call_args.kwargs["model_uri"] == "models:/demo/1"
 
 
 def test_optimization_package_lazy_pipeline_exports():

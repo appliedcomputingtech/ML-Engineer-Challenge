@@ -40,11 +40,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     """Load config, run drift checks, exit 1 when drift is detected."""
     args = parse_args(argv)
-    if inspect_job_git(allow_dirty=args.allow_dirty) is None:
+    inspected = inspect_job_git(allow_dirty=args.allow_dirty)
+    if inspected is None:
         print(
             "Refusing to run on a dirty git tree. Commit changes or pass --allow-dirty."
         )
         return 1
+    git, reproducible = inspected
     config = load_drift_config(args.config)
 
     print(f"Loaded config: {config.source_path}")
@@ -54,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
         f"alpha={config.thresholds.alpha}"
     )
 
-    summary = run_drift(config)
+    summary = run_drift(config, git=git, reproducible=reproducible)
     print("Drift check complete.")
     print(json.dumps(summary, indent=2, default=str))
 

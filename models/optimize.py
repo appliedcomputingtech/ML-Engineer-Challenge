@@ -50,12 +50,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     """Load optimize config and run the export pipeline."""
     args = parse_args(argv)
-    if inspect_job_git(allow_dirty=args.allow_dirty) is None:
+    inspected = inspect_job_git(allow_dirty=args.allow_dirty)
+    if inspected is None:
         print(
             "Refusing to run on a dirty git tree. Commit changes or pass --allow-dirty."
         )
         return 1
-    summary = optimize_from_path(args.config, model_uri=args.model_uri)
+    git, reproducible = inspected
+    summary = optimize_from_path(
+        args.config,
+        model_uri=args.model_uri,
+        git=git,
+        reproducible=reproducible,
+    )
 
     print("Optimization complete.")
     print(json.dumps(summary, indent=2, default=str))

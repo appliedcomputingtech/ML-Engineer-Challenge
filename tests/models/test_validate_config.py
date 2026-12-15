@@ -104,14 +104,37 @@ def test_load_requires_mlflow_identity(tmp_path: Path, catalog_db: Path):
                     "variant": "resnet18",
                     "num_classes": 2,
                 },
-                "eval": {
-                    "dataset": {"dataset_id": dataset_id, "split": "val"}
-                },
+                "eval": {"dataset": {"dataset_id": dataset_id, "split": "val"}},
             }
         )
     )
     with pytest.raises(ValueError, match="mlflow_model"):
         load_validate_config(cfg_path)
+
+
+def test_load_validate_config_accepts_cli_model_uri(tmp_path: Path, catalog_db: Path):
+    data_root = _write_image_folder(tmp_path / "images")
+    dataset_id = register_folder_dataset(data_root, "val_cli_uri")
+    cfg_path = tmp_path / "uri.yml"
+    cfg_path.write_text(
+        yaml.dump(
+            {
+                "experiment": {"name": "x", "output_dir": str(tmp_path / "o")},
+                "model": {
+                    "architecture": "resnet",
+                    "variant": "resnet18",
+                    "num_classes": 2,
+                },
+                "eval": {
+                    "dataset": {"dataset_id": dataset_id, "split": "val"},
+                    "transforms": {"name": "imagenet_classify", "version": "1"},
+                },
+                "promote_production_ready": False,
+            }
+        )
+    )
+    loaded = load_validate_config(cfg_path, model_uri="models:/x/1")
+    assert loaded.model.mlflow_model_uri == "models:/x/1"
 
 
 def test_apply_model_uri_override(tmp_path: Path, catalog_db: Path):

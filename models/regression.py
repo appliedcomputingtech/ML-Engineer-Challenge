@@ -40,18 +40,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     """Load config, run regression, exit 1 when any budget fails."""
     args = parse_args(argv)
-    if inspect_job_git(allow_dirty=args.allow_dirty) is None:
+    inspected = inspect_job_git(allow_dirty=args.allow_dirty)
+    if inspected is None:
         print(
             "Refusing to run on a dirty git tree. Commit changes or pass --allow-dirty."
         )
         return 1
+    git, reproducible = inspected
     config = load_regression_config(args.config)
 
     print(f"Loaded config: {config.source_path}")
     print(f"Experiment: {config.experiment.name}")
     print(f"Architecture: {config.architecture} / {config.variant}")
 
-    summary = run_regression(config)
+    summary = run_regression(config, git=git, reproducible=reproducible)
     print("Regression check complete.")
     print(json.dumps(summary, indent=2, default=str))
 

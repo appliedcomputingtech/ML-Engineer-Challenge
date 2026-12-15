@@ -9,13 +9,19 @@ import pytest
 import yaml
 
 from models.ab_test import main as ab_main
-from models.db.repositories.files import get_file_by_kind_sha256
+from models.db.repositories.files import (
+    CatalogFileNotFoundError,
+    get_file_by_kind_sha256,
+)
+from models.db.repositories.job_runs import list_job_runs
 from models.db.session import get_session
 from models.drift import main as drift_main
+from models.job_cli import main as job_cli_main
 from models.job_lineage import (
     RESOLVED_CONFIG_NAME,
     SUBMITTED_CONFIG_NAME,
     catalog_job_artifacts,
+    infer_job_stage,
     persist_job_end,
     persist_job_start,
 )
@@ -247,6 +253,11 @@ def test_job_snapshot_and_artifact_hashes(tmp_path: Path, catalog_db: Path):
     assert report_row is not None
     assert job_row is not None
     persist_job_end(out)
+    npy = out / "reference_embeddings.npy"
+    npy.write_bytes(b"npy")
+    catalog_job_artifacts(out)
+    with get_session() as session:
+        assert get_file_by_kind_sha256(session, "report", hash_local_file(npy).sha256)
 
 
 def test_optimize_pipeline_writes_snapshots(
@@ -263,7 +274,10 @@ def test_optimize_pipeline_writes_snapshots(
     path.write_text(yaml.safe_dump(payload))
     config = load_optimize_config(path)
     out = Path(config.experiment.output_dir)
+    out.mkdir(parents=True, exist_ok=True)
     export_dir = out / "export"
+    leftover = out / "metrics.json"
+    leftover.write_text('{"train": true}')
 
     def fake_export(_config):
         export_dir.mkdir(parents=True, exist_ok=True)
@@ -305,6 +319,21 @@ def test_optimize_pipeline_writes_snapshots(
             "export",
             hash_local_file(export_dir / "model.onnx").sha256,
         )
+        assert get_file_by_kind_sha256(
+            session, "weights", hash_local_file(weights).sha256
+        )
+        leftover_hash = hash_local_file(leftover).sha256
+        try:
+            get_file_by_kind_sha256(session, "report", leftover_hash)
+            leftover_cataloged = True
+        except CatalogFileNotFoundError:
+            leftover_cataloged = False
+        runs = list_job_runs(session, stage="optimize")
+    assert leftover_cataloged is False
+    assert runs
+    assert runs[0].status == "succeeded"
+    resolved = yaml.safe_load((out / RESOLVED_CONFIG_NAME).read_text())
+    assert resolved["weights_resolution"]["weights_path"]
 
 
 @pytest.mark.parametrize(
@@ -340,3 +369,115 @@ def test_inspect_job_git_allows_clean_tree():
     git, reproducible = result
     assert git.sha == "abc"
     assert reproducible is True
+
+
+def test_infer_job_stage_rejects_unknown():
+    with pytest.raises(ValueError, match="Cannot infer job stage"):
+        infer_job_stage(object())
+
+
+def test_persist_job_end_without_handle(tmp_path: Path, catalog_db: Path):
+    persist_job_end(None)
+    out = tmp_path / "job"
+    out.mkdir()
+    (out / "note.json").write_text("{}")
+    persist_job_end(out)
+    from models.db.hashing import hash_local_file
+
+    with get_session() as session:
+        assert get_file_by_kind_sha256(
+            session, "report", hash_local_file(out / "note.json").sha256
+        )
+
+
+def test_catalog_job_artifacts_disabled(tmp_path: Path):
+    out = tmp_path / "off"
+    out.mkdir()
+    (out / "x.json").write_text("{}")
+    assert catalog_job_artifacts(out) == []
+
+
+def test_job_cli_list_get_and_errors(tmp_path: Path, catalog_db: Path, capsys):
+    weights = tmp_path / "best.pt"
+    weights.write_bytes(b"weights")
+    payload = _optimize_base(tmp_path, weights)
+    path = tmp_path / "opt.yml"
+    path.write_text(yaml.safe_dump(payload))
+    config = load_optimize_config(path)
+    handle = persist_job_start(config, stage="optimize")
+    persist_job_end(config.experiment.output_dir, handle=handle, summary={})
+    assert job_cli_main(["list"]) == 0
+    listed = capsys.readouterr().out
+    with get_session() as session:
+        run_id = str(list_job_runs(session)[0].id)
+    assert run_id in listed
+    assert job_cli_main(["get", "--id", run_id, "--json"]) == 0
+    payload_out = yaml.safe_load(capsys.readouterr().out)
+    assert payload_out["id"] == run_id
+    assert job_cli_main(["list", "--json"]) == 0
+    assert job_cli_main(["list", "--stage", "nope"]) == 1
+    assert job_cli_main(["get"]) == 2
+    from uuid import uuid4
+
+    assert job_cli_main(["get", "--id", str(uuid4())]) == 1
+
+
+def test_job_cli_disabled(monkeypatch, capsys):
+    monkeypatch.setenv("DATABASE_ENABLED", "false")
+    assert job_cli_main(["list"]) == 1
+    assert "unavailable" in capsys.readouterr().err
+
+
+def test_optimize_pipeline_hashes_after_failure(
+    tmp_path: Path, catalog_db: Path, mlflow_env: Path
+):
+    from tests.models.conftest import register_local_checkpoint
+
+    weights = tmp_path / "best.pt"
+    weights.write_bytes(b"weights")
+    model_uri = register_local_checkpoint("job_fail", weights)
+    payload = _optimize_base(tmp_path, weights)
+    payload["model"]["mlflow_model_uri"] = model_uri
+    path = tmp_path / "opt.yml"
+    path.write_text(yaml.safe_dump(payload))
+    config = load_optimize_config(path)
+    out = Path(config.experiment.output_dir)
+    export_dir = out / "export"
+
+    def fake_export(_config):
+        export_dir.mkdir(parents=True, exist_ok=True)
+        (export_dir / "model.onnx").write_bytes(b"onnx-fail")
+        raise RuntimeError("export exploded")
+
+    with (
+        patch(
+            "models.optimization.pipeline.export_classifier",
+            side_effect=fake_export,
+        ),
+        patch(
+            "models.optimization.tensorrt_utils.probe_tensorrt",
+            return_value=type(
+                "Status",
+                (),
+                {
+                    "available": False,
+                    "reason": "n/a",
+                    "cuda_available": False,
+                },
+            )(),
+        ),
+        pytest.raises(RuntimeError, match="export exploded"),
+    ):
+        run_optimize(config)
+
+    from models.db.hashing import hash_local_file
+
+    with get_session() as session:
+        assert get_file_by_kind_sha256(
+            session,
+            "export",
+            hash_local_file(export_dir / "model.onnx").sha256,
+        )
+        runs = list_job_runs(session, stage="optimize", status="failed")
+    assert runs
+    assert "export exploded" in (runs[0].error or "")

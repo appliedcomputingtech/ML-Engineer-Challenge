@@ -7,6 +7,12 @@ from models.db.tables.datasets import (
     DatasetRead,
 )
 from models.db.tables.files import FILE_KINDS, CatalogFile, CatalogFileRead
+from models.db.tables.job_runs import (
+    JOB_RUN_STAGES,
+    JOB_RUN_STATUSES,
+    JobRun,
+    JobRunRead,
+)
 from models.db.tables.models import (
     MODEL_ALIASES,
     MODEL_STATUSES,
@@ -37,6 +43,10 @@ __all__ = [
     "DatasetCreate",
     "DatasetRead",
     "FILE_KINDS",
+    "JOB_RUN_STAGES",
+    "JOB_RUN_STATUSES",
+    "JobRun",
+    "JobRunRead",
     "MODEL_ALIASES",
     "MODEL_STATUSES",
     "MODEL_TYPES",

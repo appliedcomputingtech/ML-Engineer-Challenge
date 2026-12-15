@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 
-from models.job_lineage import persist_job_end, persist_job_start
+from models.job_lineage import persist_job_end, persist_job_resolved, persist_job_start
 from models.mlflow_tracking.lineage import (
     MODEL_TYPE_CLASSIFICATION,
     MODEL_TYPE_DETECTION,
@@ -21,6 +21,7 @@ from models.mlflow_tracking.resolve import (
 from models.mlflow_tracking.settings import MlflowSettings
 from models.mlflow_tracking.stage_runs import ABTestRunSpec, log_ab_test_run
 from models.optimization.formats import write_json
+from models.training.git_state import GitState
 from models.validation.ab import (
     bootstrap_macro_f1_ci,
     bootstrap_scalar_delta_pvalue,
@@ -222,6 +223,8 @@ def run_ab_test(
     config: ABTestConfig,
     *,
     settings: MlflowSettings | None = None,
+    git: GitState | None = None,
+    reproducible: bool | None = None,
 ) -> dict[str, Any]:
     """Execute an offline A/B comparison; optionally promote the challenger."""
     if config.promote and config.is_detection:
@@ -233,7 +236,44 @@ def run_ab_test(
 
     output_dir = Path(config.experiment.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    persist_job_start(config)
+    handle = persist_job_start(
+        config, stage="ab_test", git=git, reproducible=reproducible
+    )
+    summary: dict[str, Any] | None = None
+    error: BaseException | None = None
+    extra_files: list[Path] = []
+    try:
+        summary = _run_ab_test_body(
+            config,
+            output_dir=output_dir,
+            handle=handle,
+            settings=settings,
+            extra_files=extra_files,
+        )
+        return summary
+    except BaseException as exc:
+        error = exc
+        raise
+    finally:
+        persist_job_end(
+            output_dir,
+            handle=handle,
+            summary=summary,
+            error=error,
+            artifact_roots=[output_dir],
+            extra_files=extra_files,
+        )
+
+
+def _run_ab_test_body(
+    config: ABTestConfig,
+    *,
+    output_dir: Path,
+    handle,
+    settings: MlflowSettings | None,
+    extra_files: list[Path],
+) -> dict[str, Any]:
+    """Resolve both sides, score, optionally promote, and write the report."""
     if config.source_path is not None:
         shutil.copy2(config.source_path, output_dir / "ab_test_config.yml")
 
@@ -245,6 +285,25 @@ def run_ab_test(
     )
     candidate = _resolve_side(
         config.candidate, download_dir=work / "candidate", settings=settings
+    )
+    extra_files.extend(
+        Path(path) for path in (baseline.weights_path, candidate.weights_path) if path
+    )
+    persist_job_resolved(
+        handle,
+        config,
+        extra={
+            "baseline_resolution": {
+                "weights_path": baseline.weights_path,
+                "model_uri": baseline.model_uri,
+                "model_id": baseline.model_id,
+            },
+            "candidate_resolution": {
+                "weights_path": candidate.weights_path,
+                "model_uri": candidate.model_uri,
+                "model_id": candidate.model_id,
+            },
+        },
     )
 
     if config.is_detection:
@@ -358,5 +417,4 @@ def run_ab_test(
     )
     summary["mlflow_run_id"] = tracking.run_id
     write_json(report_path, summary)
-    persist_job_end(output_dir)
     return summary

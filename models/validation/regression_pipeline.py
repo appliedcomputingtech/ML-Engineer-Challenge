@@ -7,7 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from models.job_lineage import persist_job_end, persist_job_start
+from models.job_lineage import persist_job_end, persist_job_resolved, persist_job_start
 from models.mlflow_tracking.lineage import (
     MODEL_TYPE_CLASSIFICATION,
     MODEL_TYPE_DETECTION,
@@ -19,6 +19,7 @@ from models.mlflow_tracking.resolve import (
 from models.mlflow_tracking.settings import MlflowSettings
 from models.mlflow_tracking.stage_runs import RegressionRunSpec, log_regression_run
 from models.optimization.formats import write_json
+from models.training.git_state import GitState
 from models.validation.ab_config import ABModelSide
 from models.validation.artifacts import (
     find_optimize_run_for_model,
@@ -160,11 +161,50 @@ def run_regression(
     config: RegressionConfig,
     *,
     settings: MlflowSettings | None = None,
+    git: GitState | None = None,
+    reproducible: bool | None = None,
 ) -> dict[str, Any]:
     """Execute performance regression vs production_ready; never moves aliases."""
     output_dir = Path(config.experiment.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    persist_job_start(config)
+    handle = persist_job_start(
+        config, stage="regression", git=git, reproducible=reproducible
+    )
+    summary: dict[str, Any] | None = None
+    error: BaseException | None = None
+    extra_files: list[Path] = []
+    try:
+        summary = _run_regression_body(
+            config,
+            output_dir=output_dir,
+            handle=handle,
+            settings=settings,
+            extra_files=extra_files,
+        )
+        return summary
+    except BaseException as exc:
+        error = exc
+        raise
+    finally:
+        persist_job_end(
+            output_dir,
+            handle=handle,
+            summary=summary,
+            error=error,
+            artifact_roots=[output_dir],
+            extra_files=extra_files,
+        )
+
+
+def _run_regression_body(
+    config: RegressionConfig,
+    *,
+    output_dir: Path,
+    handle,
+    settings: MlflowSettings | None,
+    extra_files: list[Path],
+) -> dict[str, Any]:
+    """Score the candidate, compare budgets, and write the report."""
     if config.source_path is not None:
         shutil.copy2(config.source_path, output_dir / "regression_config.yml")
 
@@ -176,6 +216,25 @@ def run_regression(
     )
     candidate = _resolve_side(
         config.candidate, download_dir=work / "candidate", settings=settings
+    )
+    extra_files.extend(
+        Path(path) for path in (baseline.weights_path, candidate.weights_path) if path
+    )
+    persist_job_resolved(
+        handle,
+        config,
+        extra={
+            "baseline_resolution": {
+                "weights_path": baseline.weights_path,
+                "model_uri": baseline.model_uri,
+                "model_id": baseline.model_id,
+            },
+            "candidate_resolution": {
+                "weights_path": candidate.weights_path,
+                "model_uri": candidate.model_uri,
+                "model_id": candidate.model_id,
+            },
+        },
     )
     if not baseline.model_uri or not candidate.model_uri:
         raise RuntimeError("Both baseline and candidate must resolve to model URIs")
@@ -262,5 +321,4 @@ def run_regression(
     )
     summary["mlflow_run_id"] = tracking.run_id
     write_json(report_path, summary)
-    persist_job_end(output_dir)
     return summary

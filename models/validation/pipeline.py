@@ -9,7 +9,12 @@ from typing import Any
 
 import numpy as np
 
-from models.job_lineage import persist_job_end, persist_job_start
+from models.job_lineage import (
+    JobRunHandle,
+    persist_job_end,
+    persist_job_resolved,
+    persist_job_start,
+)
 from models.mlflow_tracking.lineage import (
     MODEL_TYPE_CLASSIFICATION,
     MODEL_TYPE_DETECTION,
@@ -17,6 +22,7 @@ from models.mlflow_tracking.lineage import (
 from models.mlflow_tracking.resolve import resolve_optimize_checkpoint
 from models.mlflow_tracking.settings import MlflowSettings
 from models.mlflow_tracking.stage_runs import ValidateRunSpec, log_validate_run
+from models.training.git_state import GitState
 from models.validation.artifacts import (
     download_export_artifact,
     find_optimize_run_for_model,
@@ -217,6 +223,8 @@ def run_validate(
     config: ValidateConfig,
     *,
     settings: MlflowSettings | None = None,
+    git: GitState | None = None,
+    reproducible: bool | None = None,
 ) -> dict[str, Any]:
     """Execute the validate release gate for ``config``.
 
@@ -226,7 +234,48 @@ def run_validate(
     """
     output_dir = Path(config.experiment.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    persist_job_start(config)
+    handle = persist_job_start(
+        config, stage="validate", git=git, reproducible=reproducible
+    )
+    summary: dict[str, Any] | None = None
+    error: BaseException | None = None
+    weights_path: Path | None = None
+    try:
+        summary = _run_validate_body(
+            config,
+            output_dir=output_dir,
+            handle=handle,
+            settings=settings,
+        )
+        weights_path = Path(str(summary.get("resolved_weights_path") or ""))
+        return summary
+    except BaseException as exc:
+        error = exc
+        raise
+    finally:
+        extra = (
+            [weights_path]
+            if weights_path is not None and weights_path.is_file()
+            else []
+        )
+        persist_job_end(
+            output_dir,
+            handle=handle,
+            summary=summary,
+            error=error,
+            artifact_roots=[output_dir],
+            extra_files=extra,
+        )
+
+
+def _run_validate_body(
+    config: ValidateConfig,
+    *,
+    output_dir: Path,
+    handle: JobRunHandle,
+    settings: MlflowSettings | None,
+) -> dict[str, Any]:
+    """Score artifacts, write reports, log MLflow, and optionally promote."""
     if config.source_path is not None:
         shutil.copy2(config.source_path, output_dir / "validate_config.yml")
 
@@ -242,6 +291,19 @@ def run_validate(
         mlflow_model_version=config.model.mlflow_model_version,
         mlflow_model_alias=config.model.mlflow_model_alias,
         settings=settings,
+    )
+    persist_job_resolved(
+        handle,
+        config,
+        extra={
+            "weights_resolution": {
+                "source": resolved.source,
+                "weights_path": resolved.weights_path,
+                "model_uri": resolved.model_uri,
+                "source_run_id": resolved.source_run_id,
+                "model_id": resolved.model_id,
+            }
+        },
     )
 
     weights_path = Path(resolved.weights_path)
@@ -387,5 +449,7 @@ def run_validate(
         summary["production_ready_uri"] = promoted.catalog_uri
         summary["alias"] = promoted.alias
 
-    persist_job_end(output_dir)
+    summary["resolved_weights_path"] = str(weights_path)
+    if resolved.model_id and "model_id" not in summary:
+        summary["model_id"] = resolved.model_id
     return summary

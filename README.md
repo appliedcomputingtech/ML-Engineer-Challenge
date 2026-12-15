@@ -47,6 +47,7 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 │   ├── db/              # Postgres catalog settings, session, tables, repos
 │   ├── dataset_cli.py   # Dataset catalog CLI (register / list / seed)
 │   ├── run_cli.py       # Training-run catalog CLI (list / get)
+│   ├── job_cli.py       # Later-job catalog CLI (list / get)
 │   ├── train.py         # Training CLI
 │   ├── optimize.py      # Optimize / export CLI
 │   ├── validate.py      # Validate / release-gate CLI
@@ -88,6 +89,7 @@ Available `--dataset` values: `cifar100`, `tiny_imagenet`, `coco_sample`, `test_
 | `make dataset-list` | List registered datasets |
 | `make model-list` | List registered model records |
 | `make run-list` | List catalog training runs |
+| `make job-list` | List catalog optimize/validate/A-B/drift/regression runs |
 | `make api-up` | Build/start Compose `postgres` + catalog `api` (waits until healthy) |
 | `make api-down` | Stop the Compose catalog API |
 | `make api-dev` | Run catalog API on the host (`uvicorn` on port 8000) |
@@ -215,7 +217,7 @@ uv run python -m models.optimize \
   --model-uri models:/efficientnet_b0_tiny_imagenet/1
 ```
 
-Optimize **requires** an MLflow model reference: `model.mlflow_model_uri` or `model.mlflow_model_name` (+ optional version/alias), or CLI `--model-uri`. Optional `model.weights_path` overrides the downloaded checkpoint with a local file. There is no pretrained / `<output_dir>/best.pt` fallthrough. Train and optimize always log to MLflow (`mlflow.enabled: false` is rejected). INT8 calibration pins a catalog `dataset_id` (classifiers use an eval split; YOLO jobs resolve `data.yaml` from a `format=yolo` row). Unknown YAML keys fail at load. `make optimize` writes `submitted_config.yml` / `resolved_config.yml` with git SHA and hashes ONNX, engines, and reports into the `files` table. A dirty git tree is refused unless you pass `--allow-dirty` (or `make optimize CONFIG=... ALLOW_DIRTY=1`). Artifacts are written under `<output_dir>/export/`:
+Optimize **requires** an MLflow model reference: `model.mlflow_model_uri` or `model.mlflow_model_name` (+ optional version/alias), or CLI `--model-uri`. Optional `model.weights_path` overrides the downloaded checkpoint with a local file. There is no pretrained / `<output_dir>/best.pt` fallthrough. Train and optimize always log to MLflow (`mlflow.enabled: false` is rejected). INT8 calibration pins a catalog `dataset_id` (classifiers use an eval split; YOLO jobs resolve `data.yaml` from a `format=yolo` row). Unknown YAML keys fail at load. `make optimize` writes `submitted_config.yml` / `resolved_config.yml` with git SHA, inserts a `job_runs` row, and hashes export ONNX/engines, reports, and the resolved checkpoint into the `files` table. Artifact hashing is scoped to `<output_dir>/export/` so leftover train files in a shared output dir are not cataloged as optimize outputs. A dirty git tree is refused unless you pass `--allow-dirty` (or `make optimize CONFIG=... ALLOW_DIRTY=1`). Artifacts are written under `<output_dir>/export/`:
 
 - `model.onnx` — fp32 ONNX
 - `model_int8.onnx` — ORT static INT8 (classifiers) or Ultralytics INT8 ONNX (YOLO)
@@ -256,7 +258,7 @@ uv run python -m models.validate --config configs/validate/efficientnet_b0_tiny_
   --model-uri models:/efficientnet_b0_tiny_imagenet/1
 ```
 
-Validate always re-infers (never copies train metrics). Eval datasets pin catalog `dataset_id`; YOLO validate resolves `data.yaml` from that row. Unknown YAML keys fail at load. Optional `artifacts: [pytorch, onnx, …]` also scores exports from the linked optimize run and checks `top1_drop`. On pass it logs `validation_passed=1` and sets the Postgres `production_ready` alias; on failure the CLI exits non-zero and leaves the alias alone. Validate, A/B, drift, and regression use the same submitted/resolved snapshots, file hashes, and dirty-tree gate as optimize.
+Validate always re-infers (never copies train metrics). Eval datasets pin catalog `dataset_id`; YOLO validate resolves `data.yaml` from that row. Unknown YAML keys fail at load. Optional `artifacts: [pytorch, onnx, …]` also scores exports from the linked optimize run and checks `top1_drop`. On pass it logs `validation_passed=1` and sets the Postgres `production_ready` alias; on failure the CLI exits non-zero and leaves the alias alone. Validate, A/B, drift, and regression use the same submitted/resolved snapshots, `job_runs` rows, file hashes (including embedding `.npy` / `.npz` references), and dirty-tree gate as optimize. Re-run `make db-init` after pulling this schema so `job_runs` exists.
 
 ### A/B test
 

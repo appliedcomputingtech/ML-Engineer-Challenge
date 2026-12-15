@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from models.job_lineage import persist_job_end, persist_job_start
+from models.job_lineage import persist_job_end, persist_job_resolved, persist_job_start
 from models.mlflow_tracking.lineage import (
     MODEL_TYPE_CLASSIFICATION,
     MODEL_TYPE_DETECTION,
@@ -31,6 +31,7 @@ from models.optimization.config import (
 )
 from models.optimization.formats import ExportResult, write_json
 from models.optimization.yolo_export import export_yolo
+from models.training.git_state import GitState
 
 
 def _calibration_manifest(config: OptimizeConfig) -> dict[str, Any]:
@@ -198,11 +199,18 @@ def _log_optimize_to_mlflow(
     return {"mlflow_run_id": tracking.run_id}
 
 
-def run_optimize(config: OptimizeConfig) -> dict[str, Any]:
+def run_optimize(
+    config: OptimizeConfig,
+    *,
+    git: GitState | None = None,
+    reproducible: bool | None = None,
+) -> dict[str, Any]:
     """Execute an optimize config and write export artifacts.
 
     Args:
         config: Validated classify or detect optimize configuration.
+        git: Optional git identity captured by the CLI gate.
+        reproducible: Optional reproducibility flag from the CLI gate.
 
     Returns:
         Summary dict including artifact paths and skipped formats.
@@ -210,64 +218,97 @@ def run_optimize(config: OptimizeConfig) -> dict[str, Any]:
     output_dir = Path(config.experiment.output_dir)
     export_dir = output_dir / "export"
     export_dir.mkdir(parents=True, exist_ok=True)
-    persist_job_start(config)
-
-    if config.source_path is not None and config.source_path.exists():
-        shutil.copy2(config.source_path, export_dir / "optimize_config.yml")
-
-    resolved = resolve_optimize_checkpoint(
-        weights_path=config.model.weights_path,
-        download_dir=export_dir / "mlflow_ckpt",
-        model_id=config.model.model_id,
-        mlflow_model_uri=config.model.mlflow_model_uri,
-        mlflow_model_name=config.model.mlflow_model_name,
-        mlflow_model_version=config.model.mlflow_model_version,
-        mlflow_model_alias=config.model.mlflow_model_alias,
+    handle = persist_job_start(
+        config, stage="optimize", git=git, reproducible=reproducible
     )
-    config = _apply_resolved_weights(config, resolved)
+    summary: dict[str, Any] | None = None
+    error: BaseException | None = None
+    resolved_weights: str | None = None
 
-    if isinstance(config, DetectOptimizeConfig):
-        result = export_yolo(config)
-    else:
-        result = export_classifier(config)
+    try:
+        if config.source_path is not None and config.source_path.exists():
+            shutil.copy2(config.source_path, export_dir / "optimize_config.yml")
 
-    manifest_path = _write_manifest(export_dir, config, result, resolved=resolved)
-    metrics_path = export_dir / "export_metrics.json"
-    write_json(metrics_path, result.metrics)
+        resolved = resolve_optimize_checkpoint(
+            weights_path=config.model.weights_path,
+            download_dir=export_dir / "mlflow_ckpt",
+            model_id=config.model.model_id,
+            mlflow_model_uri=config.model.mlflow_model_uri,
+            mlflow_model_name=config.model.mlflow_model_name,
+            mlflow_model_version=config.model.mlflow_model_version,
+            mlflow_model_alias=config.model.mlflow_model_alias,
+        )
+        config = _apply_resolved_weights(config, resolved)
+        resolved_weights = resolved.weights_path
+        persist_job_resolved(
+            handle,
+            config,
+            extra={
+                "weights_resolution": {
+                    "source": resolved.source,
+                    "weights_path": resolved.weights_path,
+                    "model_uri": resolved.model_uri,
+                    "source_run_id": resolved.source_run_id,
+                    "model_id": resolved.model_id,
+                }
+            },
+        )
 
-    summary: dict[str, Any] = {
-        "output_dir": str(output_dir),
-        "export_dir": str(export_dir),
-        "manifest": str(manifest_path),
-        "export_metrics": str(metrics_path),
-        "metrics": result.metrics,
-        "artifacts": result.artifacts,
-        "skipped": result.skipped,
-        "weights_source": resolved.source,
-        "resolved_weights_path": resolved.weights_path,
-        "mlflow_model_uri": resolved.model_uri,
-    }
+        if isinstance(config, DetectOptimizeConfig):
+            result = export_yolo(config)
+        else:
+            result = export_classifier(config)
 
-    mlflow_info = _log_optimize_to_mlflow(
-        config,
-        resolved=resolved,
-        export_dir=export_dir,
-        result=result,
-        metrics_path=metrics_path,
-        manifest_path=manifest_path,
-    )
-    if mlflow_info:
-        summary.update(mlflow_info)
-        print(f"MLflow optimize run logged: run_id={mlflow_info['mlflow_run_id']}")
+        manifest_path = _write_manifest(export_dir, config, result, resolved=resolved)
+        metrics_path = export_dir / "export_metrics.json"
+        write_json(metrics_path, result.metrics)
 
-    persist_job_end(output_dir)
-    return summary
+        summary = {
+            "output_dir": str(output_dir),
+            "export_dir": str(export_dir),
+            "manifest": str(manifest_path),
+            "export_metrics": str(metrics_path),
+            "metrics": result.metrics,
+            "artifacts": result.artifacts,
+            "skipped": result.skipped,
+            "weights_source": resolved.source,
+            "resolved_weights_path": resolved.weights_path,
+            "mlflow_model_uri": resolved.model_uri,
+        }
+
+        mlflow_info = _log_optimize_to_mlflow(
+            config,
+            resolved=resolved,
+            export_dir=export_dir,
+            result=result,
+            metrics_path=metrics_path,
+            manifest_path=manifest_path,
+        )
+        if mlflow_info:
+            summary.update(mlflow_info)
+            print(f"MLflow optimize run logged: run_id={mlflow_info['mlflow_run_id']}")
+        return summary
+    except BaseException as exc:
+        error = exc
+        raise
+    finally:
+        extra = [resolved_weights] if resolved_weights else []
+        persist_job_end(
+            output_dir,
+            handle=handle,
+            summary=summary,
+            error=error,
+            artifact_roots=[export_dir],
+            extra_files=extra,
+        )
 
 
 def optimize_from_path(
     config_path: str | Path,
     *,
     model_uri: str | None = None,
+    git: GitState | None = None,
+    reproducible: bool | None = None,
 ) -> dict[str, Any]:
     """Load ``config_path`` and run optimization.
 
@@ -276,5 +317,11 @@ def optimize_from_path(
         model_uri: Optional ``models:/name/version`` override (CLI ``--model-uri``).
             Passed into config loading so a missing YAML ``weights_path`` cannot
             block the override.
+        git: Optional git identity captured by the CLI gate.
+        reproducible: Optional reproducibility flag from the CLI gate.
     """
-    return run_optimize(load_optimize_config(config_path, model_uri=model_uri))
+    return run_optimize(
+        load_optimize_config(config_path, model_uri=model_uri),
+        git=git,
+        reproducible=reproducible,
+    )
