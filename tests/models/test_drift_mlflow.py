@@ -225,6 +225,10 @@ def test_load_drift_config_embedding_model_pretrained(tmp_path: Path):
                             "root": str(root),
                             "split": "val",
                         },
+                        "transforms": {
+                            "name": "imagenet_classify",
+                            "version": "1",
+                        },
                         "num_workers": 0,
                     }
                 },

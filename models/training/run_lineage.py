@@ -10,7 +10,7 @@ from typing import Any
 
 import yaml
 
-from models.data.transforms import resolve_recipe_path
+from models.data.transforms import resolve_recipe_version
 from models.db.catalog_models import database_catalog_enabled
 from models.db.hashing import hash_local_file, hash_local_path
 from models.db.repositories.datasets import DatasetNotFoundError, get_dataset_by_id
@@ -126,7 +126,10 @@ def start_training_run(
     data_yaml_path: Path | None = None
     if isinstance(config, ClassifyTrainConfig):
         try:
-            recipe_path = resolve_recipe_path(config.data.transforms.recipe)
+            recipe_path = resolve_recipe_version(
+                config.data.transforms.name,
+                config.data.transforms.version,
+            )
         except (FileNotFoundError, ValueError):
             recipe_path = None
     elif isinstance(config, DetectTrainConfig) and config.data.yolo_data_yaml:

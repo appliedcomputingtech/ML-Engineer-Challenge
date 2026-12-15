@@ -218,7 +218,10 @@ def regression_setup(tmp_path: Path, mlflow_env: Path, catalog_db: Path):
                             "root": str(data_root),
                             "split": "val",
                         },
-                        "transforms_recipe": "imagenet_classify",
+                        "transforms": {
+                            "name": "imagenet_classify",
+                            "version": "1",
+                        },
                         "image_size": 64,
                         "batch_size": 4,
                         "num_workers": 0,

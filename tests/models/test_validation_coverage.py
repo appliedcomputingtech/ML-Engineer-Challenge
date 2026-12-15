@@ -68,6 +68,7 @@ def test_num_workers_zero_preserved_in_validate_and_ab(tmp_path: Path):
                         "root": str(data_root),
                         "split": "val",
                     },
+                    "transforms": {"name": "imagenet_classify", "version": "1"},
                     "num_workers": 0,
                 },
             }
@@ -93,6 +94,7 @@ def test_num_workers_zero_preserved_in_validate_and_ab(tmp_path: Path):
                         "root": str(data_root),
                         "split": "val",
                     },
+                    "transforms": {"name": "imagenet_classify", "version": "1"},
                     "num_workers": 0,
                 },
             }
@@ -118,6 +120,7 @@ def test_num_workers_zero_preserved_in_validate_and_ab(tmp_path: Path):
                         "root": str(data_root),
                         "split": "val",
                     },
+                    "transforms": {"name": "imagenet_classify", "version": "1"},
                     "num_workers": 0,
                 },
             }
@@ -689,6 +692,7 @@ def test_ab_cli_promoted_and_challenger_wins(tmp_path: Path):
                         "root": str(data_root),
                         "split": "val",
                     },
+                    "transforms": {"name": "imagenet_classify", "version": "1"},
                     "num_workers": 0,
                 },
             }
@@ -735,6 +739,7 @@ def test_validate_cli_promote_disabled_message(tmp_path: Path):
                         "root": str(data_root),
                         "split": "val",
                     },
+                    "transforms": {"name": "imagenet_classify", "version": "1"},
                     "num_workers": 0,
                 },
                 "promote_production_ready": False,
@@ -853,6 +858,7 @@ def test_ab_promotes_with_model_id_only(tmp_path: Path, mlflow_env: Path):
                         "root": str(data_root),
                         "split": "val",
                     },
+                    "transforms": {"name": "imagenet_classify", "version": "1"},
                     "num_workers": 0,
                 },
                 "promote": True,

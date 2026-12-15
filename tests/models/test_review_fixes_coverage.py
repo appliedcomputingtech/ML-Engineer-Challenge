@@ -335,6 +335,9 @@ def test_validate_identity_helpers(tmp_path: Path) -> None:
         "    name: image_folder\n"
         f"    root: {data_root}\n"
         "    split: val\n"
+        "  transforms:\n"
+        "    name: imagenet_classify\n"
+        "    version: '1'\n"
         "promote_production_ready: true\n"
     )
     loaded = load_validate_config(cfg)

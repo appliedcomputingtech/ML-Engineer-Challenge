@@ -197,7 +197,7 @@ def test_classifier_int8_path_with_mocked_quantize(
                 "root": str(calib_root),
                 "split": "val",
             },
-            "transforms_recipe": "imagenet_classify",
+            "transforms": {"name": "imagenet_classify", "version": "1"},
             "max_batches": 1,
             "batch_size": 1,
             "num_workers": 0,

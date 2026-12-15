@@ -2,8 +2,11 @@
 # Reference from a train config as:
 #   data:
 #     transforms:
-#       recipe: cifar100_classify
+#       name: cifar100_classify
+#       version: "1"
 
+name: cifar100_classify
+version: "1"
 image_size: 224
 
 normalize:

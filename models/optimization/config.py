@@ -17,7 +17,7 @@ from models.architectures.resnet import _RESNET_BUILDERS
 from models.architectures.yolo import _YOLO_VARIANTS
 from models.data.resolve import materialize_dataset_spec, parse_dataset_mapping
 from models.data.specs import DatasetSpec
-from models.data.transforms import resolve_recipe_path
+from models.data.transforms import resolve_config_recipe_pin
 from models.optimization.formats import (
     DEFAULT_FORMATS,
     INT8_FORMATS,
@@ -78,7 +78,9 @@ class ClassifyCalibrationConfig:
     """
 
     dataset: DatasetSpec | None = None
-    transforms_recipe: str = "imagenet_classify"
+    transforms_recipe: str = ""
+    transforms_name: str = ""
+    transforms_version: str = ""
     max_batches: int = 50
     num_workers: int = 4
 
@@ -233,8 +235,10 @@ def _parse_classify_calibration(
     calib_raw: dict[str, Any], formats: list[str]
 ) -> ClassifyCalibrationConfig:
     needs_calib = bool(set(formats) & INT8_FORMATS)
-    transforms_recipe = str(calib_raw.get("transforms_recipe") or "imagenet_classify")
     dataset_spec: DatasetSpec | None = None
+    transforms_name = ""
+    transforms_version = ""
+    transforms_recipe = ""
 
     if needs_calib:
         ds_raw = calib_raw.get("dataset")
@@ -250,11 +254,15 @@ def _parse_classify_calibration(
                     f"Choose from {sorted(_SUPPORTED_DATASET_NAMES)}"
                 )
         dataset_spec = materialize_dataset_spec(parsed, require_exists=True)
-        resolve_recipe_path(transforms_recipe)
+        transforms_name, transforms_version, transforms_recipe = (
+            resolve_config_recipe_pin(calib_raw, field="calibration")
+        )
 
     return ClassifyCalibrationConfig(
         dataset=dataset_spec,
         transforms_recipe=transforms_recipe,
+        transforms_name=transforms_name,
+        transforms_version=transforms_version,
         max_batches=int(calib_raw.get("max_batches", 50)),
         num_workers=int(calib_raw.get("num_workers", 4)),
     )

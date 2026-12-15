@@ -14,7 +14,7 @@ from models.data.datasets import build_dataset, infer_num_classes
 from models.data.transforms import load_transform_recipe
 from models.training.classifier_trainer import build_optimizer, resolve_device, set_seed
 from models.training.config import load_train_config
-from tests.models.conftest import TinyClassifier
+from tests.models.conftest import TinyClassifier, publish_transform_recipe
 
 
 def test_image_folder_and_infer_num_classes(tmp_path: Path):
@@ -62,28 +62,31 @@ def test_transform_recipe_rejects_bad_steps(tmp_path: Path):
         load_transform_recipe(bad, image_size=8)
 
 
-def test_build_optimizer_sgd_and_resolve_device(tmp_path: Path, catalog_db: Path):
+def test_build_optimizer_sgd_and_resolve_device(
+    tmp_path: Path, catalog_db: Path, monkeypatch: pytest.MonkeyPatch
+):
     # Minimal valid classifier config reused for optimizer construction helpers.
     for cls in ("a", "b"):
         d = tmp_path / "data" / cls
         d.mkdir(parents=True)
         Image.new("RGB", (8, 8)).save(d / "0.jpg")
-    recipe = tmp_path / "r.yml"
-    recipe.write_text(
-        yaml.dump(
-            {
-                "train": [
-                    {"Resize": {"height": 8, "width": 8}},
-                    {"Normalize": {"mean": [0, 0, 0], "std": [1, 1, 1]}},
-                    {"ToTensorV2": {}},
-                ],
-                "val": [
-                    {"Resize": {"height": 8, "width": 8}},
-                    {"Normalize": {"mean": [0, 0, 0], "std": [1, 1, 1]}},
-                    {"ToTensorV2": {}},
-                ],
-            }
-        )
+    publish_transform_recipe(
+        tmp_path,
+        monkeypatch,
+        {
+            "name": "folder_opt",
+            "version": "1",
+            "train": [
+                {"Resize": {"height": 8, "width": 8}},
+                {"Normalize": {"mean": [0, 0, 0], "std": [1, 1, 1]}},
+                {"ToTensorV2": {}},
+            ],
+            "val": [
+                {"Resize": {"height": 8, "width": 8}},
+                {"Normalize": {"mean": [0, 0, 0], "std": [1, 1, 1]}},
+                {"ToTensorV2": {}},
+            ],
+        },
     )
     from tests.models.conftest import register_catalog_dataset
 
@@ -111,7 +114,7 @@ def test_build_optimizer_sgd_and_resolve_device(tmp_path: Path, catalog_db: Path
                         "dataset_id": dataset_id,
                     },
                     "image_size": 8,
-                    "transforms": {"recipe": str(recipe)},
+                    "transforms": {"name": "folder_opt", "version": "1"},
                 },
                 "train": {
                     "epochs": 1,

@@ -18,7 +18,7 @@ from models.architectures.resnet import _RESNET_BUILDERS
 from models.architectures.yolo import _YOLO_VARIANTS
 from models.data.resolve import materialize_dataset_spec, parse_dataset_mapping
 from models.data.specs import DatasetSpec
-from models.data.transforms import load_transform_recipe, resolve_recipe_path
+from models.data.transforms import load_transform_recipe, parse_recipe_pin
 
 _CLASSIFY_ARCHITECTURES = frozenset({"resnet", "efficientnet"})
 _DETECT_ARCHITECTURES = frozenset({"yolo"})
@@ -84,7 +84,7 @@ _CLASSIFY_DATA_KEYS = frozenset(
     {"train_dataset", "val_dataset", "image_size", "num_workers", "transforms"}
 )
 _DATASET_KEYS = frozenset({"dataset_id", "split"})
-_TRANSFORMS_KEYS = frozenset({"recipe"})
+_TRANSFORMS_KEYS = frozenset({"name", "version"})
 _CLASSIFY_TRAIN_KEYS = frozenset(
     {
         "epochs",
@@ -258,8 +258,10 @@ class ClassifyModelConfig:
 
 @dataclass
 class TransformsConfig:
-    """Albumentations recipe reference for classification training."""
+    """Versioned Albumentations recipe reference for classification training."""
 
+    name: str = "imagenet_classify"
+    version: str = "1"
     recipe: str = "imagenet_classify"
 
 
@@ -642,15 +644,10 @@ def _load_classify_config(
         freeze=freeze,
     )
 
-    transforms_raw = data_raw.get("transforms") or {}
-    if isinstance(transforms_raw, str):
-        transforms_cfg = TransformsConfig(recipe=transforms_raw)
-    elif isinstance(transforms_raw, dict):
-        transforms_cfg = TransformsConfig(
-            recipe=str(transforms_raw.get("recipe", "imagenet_classify"))
-        )
-    else:
-        raise ValueError("data.transforms must be a recipe name string or mapping")
+    name, version, _recipe_path = parse_recipe_pin(
+        data_raw.get("transforms"), field="data.transforms"
+    )
+    transforms_cfg = TransformsConfig(name=name, version=version, recipe=name)
 
     data = ClassifyDataConfig(
         train_dataset=_parse_dataset_spec(data_raw.get("train_dataset"), "train"),
@@ -930,9 +927,16 @@ def _validate_classify_config(config: ClassifyTrainConfig) -> None:
         config.data.val_dataset, role="val"
     )
 
-    resolve_recipe_path(config.data.transforms.recipe)
+    _name, _version, recipe_path = parse_recipe_pin(
+        {
+            "name": config.data.transforms.name,
+            "version": config.data.transforms.version,
+        },
+        field="data.transforms",
+    )
+    config.data.transforms.recipe = str(recipe_path)
     load_transform_recipe(
-        config.data.transforms.recipe,
+        recipe_path,
         image_size=config.data.image_size,
     )
 

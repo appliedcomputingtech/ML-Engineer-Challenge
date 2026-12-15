@@ -27,6 +27,7 @@ def _write_minimal_classifier_config(
         "data": {
             "train_dataset": {"dataset_id": dataset_id, "split": "train"},
             "val_dataset": {"dataset_id": dataset_id, "split": "test"},
+            "transforms": {"name": "cifar100_classify", "version": "1"},
         },
         "train": train_block,
     }

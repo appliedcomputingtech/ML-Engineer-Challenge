@@ -13,7 +13,12 @@ from PIL import Image
 from models.mlflow_tracking.lineage import ALIAS_PRODUCTION_READY, STAGE_TRAIN
 from models.train import main
 from models.training.config import load_train_config
-from tests.models.conftest import register_catalog_dataset
+from tests.models.conftest import (
+    SMOKE_RECIPE_NAME,
+    SMOKE_RECIPE_VERSION,
+    publish_smoke_recipe,
+    register_catalog_dataset,
+)
 
 
 def _make_image_folder(root: Path, classes=("cat", "dog"), per_class: int = 4) -> Path:
@@ -27,43 +32,11 @@ def _make_image_folder(root: Path, classes=("cat", "dog"), per_class: int = 4) -
     return root
 
 
-def _write_recipe(path: Path) -> Path:
-    path.write_text(
-        yaml.dump(
-            {
-                "image_size": 64,
-                "train": [
-                    {"Resize": {"height": "$IMAGE_SIZE", "width": "$IMAGE_SIZE"}},
-                    {
-                        "Normalize": {
-                            "mean": [0.5, 0.5, 0.5],
-                            "std": [0.5, 0.5, 0.5],
-                        }
-                    },
-                    {"ToTensorV2": {}},
-                ],
-                "val": [
-                    {"Resize": {"height": "$IMAGE_SIZE", "width": "$IMAGE_SIZE"}},
-                    {
-                        "Normalize": {
-                            "mean": [0.5, 0.5, 0.5],
-                            "std": [0.5, 0.5, 0.5],
-                        }
-                    },
-                    {"ToTensorV2": {}},
-                ],
-            }
-        )
-    )
-    return path
-
-
 def _write_train_config(
     path: Path,
     *,
     train_dataset_id: str,
     val_dataset_id: str,
-    recipe: Path,
     output_dir: Path,
 ) -> Path:
     path.write_text(
@@ -94,7 +67,10 @@ def _write_train_config(
                     },
                     "image_size": 64,
                     "num_workers": 0,
-                    "transforms": {"recipe": str(recipe)},
+                    "transforms": {
+                        "name": SMOKE_RECIPE_NAME,
+                        "version": SMOKE_RECIPE_VERSION,
+                    },
                 },
                 "train": {
                     "epochs": 1,
@@ -112,7 +88,12 @@ def _write_train_config(
 
 
 @pytest.fixture
-def train_mlflow_paths(tmp_path: Path, mlflow_env: Path, catalog_db: Path):
+def train_mlflow_paths(
+    tmp_path: Path,
+    mlflow_env: Path,
+    catalog_db: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
     train_root = _make_image_folder(tmp_path / "train")
     val_root = _make_image_folder(tmp_path / "val")
     train_id = register_catalog_dataset(
@@ -127,13 +108,12 @@ def train_mlflow_paths(tmp_path: Path, mlflow_env: Path, catalog_db: Path):
         root=val_root,
         num_classes=2,
     )
-    recipe = _write_recipe(tmp_path / "recipe.yml")
+    publish_smoke_recipe(tmp_path, monkeypatch)
     output_dir = tmp_path / "out"
     config_path = _write_train_config(
         tmp_path / "train.yml",
         train_dataset_id=train_id,
         val_dataset_id=val_id,
-        recipe=recipe,
         output_dir=output_dir,
     )
     return config_path, output_dir, mlflow_env
@@ -156,10 +136,12 @@ def test_train_cli_registers_model_without_production_ready(train_mlflow_paths):
         client.get_model_version_by_alias("mlflow_smoke", ALIAS_PRODUCTION_READY)
 
 
-def test_load_train_config_rejects_disabled_mlflow(tmp_path: Path):
+def test_load_train_config_rejects_disabled_mlflow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     train_root = _make_image_folder(tmp_path / "train")
     val_root = _make_image_folder(tmp_path / "val")
-    recipe = _write_recipe(tmp_path / "recipe.yml")
+    publish_smoke_recipe(tmp_path, monkeypatch)
     config_path = tmp_path / "cfg.yml"
     config_path.write_text(
         yaml.dump(
@@ -181,7 +163,10 @@ def test_load_train_config_rejects_disabled_mlflow(tmp_path: Path):
                         "root": str(val_root),
                     },
                     "num_workers": 0,
-                    "transforms": {"recipe": str(recipe)},
+                    "transforms": {
+                        "name": SMOKE_RECIPE_NAME,
+                        "version": SMOKE_RECIPE_VERSION,
+                    },
                 },
                 "train": {
                     "epochs": 1,

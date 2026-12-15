@@ -49,7 +49,7 @@ def test_load_classify_validate_config(tmp_path: Path):
                         "root": str(data_root),
                         "split": "val",
                     },
-                    "transforms_recipe": "imagenet_classify",
+                    "transforms": {"name": "imagenet_classify", "version": "1"},
                     "image_size": 64,
                     "batch_size": 2,
                     "max_batches": 1,
@@ -85,7 +85,8 @@ def test_promote_requires_pinned_model_identity(tmp_path: Path):
                         "name": "image_folder",
                         "root": str(data_root),
                         "split": "val",
-                    }
+                    },
+                    "transforms": {"name": "imagenet_classify", "version": "1"},
                 },
                 "promote_production_ready": True,
             }
@@ -140,7 +141,8 @@ def test_apply_model_uri_override(tmp_path: Path):
                         "name": "image_folder",
                         "root": str(data_root),
                         "split": "val",
-                    }
+                    },
+                    "transforms": {"name": "imagenet_classify", "version": "1"},
                 },
             }
         )

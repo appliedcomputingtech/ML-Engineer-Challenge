@@ -27,7 +27,8 @@ data:
   image_size: 224
   num_workers: 4
   transforms:
-    recipe: imagenet_classify  # configs/transforms/imagenet_classify.yml
+    name: imagenet_classify
+    version: "1"
 
 train:
   epochs: 1

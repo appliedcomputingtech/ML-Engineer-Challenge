@@ -37,7 +37,9 @@ def _classify_params(config: ClassifyTrainConfig) -> dict[str, Any]:
         "image_size": config.data.image_size,
         "seed": config.experiment.seed,
         "device": config.experiment.device,
-        "transforms_recipe": config.data.transforms.recipe,
+        "transforms_recipe": (
+            f"{config.data.transforms.name}@{config.data.transforms.version}"
+        ),
     }
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -52,6 +53,66 @@ def catalog_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     init_db(load_database_settings())
     yield tmp_path
     reset_engine()
+
+
+SMOKE_RECIPE_NAME = "smoke_recipe"
+SMOKE_RECIPE_VERSION = "1"
+
+
+def publish_transform_recipe(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    payload: dict,
+    *,
+    filename: str | None = None,
+) -> Path:
+    """Write a versioned recipe into ``tmp_path/transforms`` and register the dir.
+
+    Args:
+        tmp_path: Test temp directory.
+        monkeypatch: Pytest monkeypatch used to extend ``TRANSFORMS_DIRS``.
+        payload: Recipe mapping including ``name`` and ``version``.
+        filename: Optional YAML filename. Defaults to ``<name>.yml``.
+
+    Returns:
+        Path to the written recipe file.
+    """
+    from models.data.transforms import ENV_TRANSFORMS_DIRS
+
+    recipes_dir = tmp_path / "transforms"
+    recipes_dir.mkdir(parents=True, exist_ok=True)
+    name = str(payload["name"])
+    path = recipes_dir / (filename or f"{name}.yml")
+    path.write_text(yaml.safe_dump(payload, sort_keys=False))
+    current = os.environ.get(ENV_TRANSFORMS_DIRS, "")
+    dirs = [part for part in current.split(os.pathsep) if part]
+    resolved = str(recipes_dir.resolve())
+    if resolved not in dirs:
+        dirs.append(resolved)
+        monkeypatch.setenv(ENV_TRANSFORMS_DIRS, os.pathsep.join(dirs))
+    return path
+
+
+def publish_smoke_recipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, image_size: int = 64
+) -> Path:
+    """Publish the deterministic smoke-test recipe used by train CLI tests."""
+    steps = [
+        {"Resize": {"height": "$IMAGE_SIZE", "width": "$IMAGE_SIZE"}},
+        {"Normalize": {"mean": [0.5, 0.5, 0.5], "std": [0.5, 0.5, 0.5]}},
+        {"ToTensorV2": {}},
+    ]
+    return publish_transform_recipe(
+        tmp_path,
+        monkeypatch,
+        {
+            "name": SMOKE_RECIPE_NAME,
+            "version": SMOKE_RECIPE_VERSION,
+            "image_size": image_size,
+            "train": steps,
+            "val": steps,
+        },
+    )
 
 
 def register_catalog_dataset(

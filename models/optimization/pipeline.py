@@ -45,7 +45,12 @@ def _calibration_manifest(config: OptimizeConfig) -> dict[str, Any]:
                 if dataset is not None
                 else None
             ),
-            "transforms_recipe": config.calibration.transforms_recipe,
+            "transforms_recipe": (
+                f"{config.calibration.transforms_name}@"
+                f"{config.calibration.transforms_version}"
+                if config.calibration.transforms_name
+                else config.calibration.transforms_recipe
+            ),
             "max_batches": config.calibration.max_batches,
             "batch_size": config.export.batch_size,
         }

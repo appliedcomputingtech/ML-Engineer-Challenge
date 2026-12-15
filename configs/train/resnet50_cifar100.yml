@@ -28,7 +28,8 @@ data:
   image_size: 224
   num_workers: 4
   transforms:
-    recipe: cifar100_classify  # configs/transforms/cifar100_classify.yml
+    name: cifar100_classify
+    version: "1"
 
 train:
   epochs: 20

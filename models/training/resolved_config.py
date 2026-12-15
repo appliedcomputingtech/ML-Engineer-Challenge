@@ -6,7 +6,7 @@ from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any
 
-from models.data.transforms import resolve_recipe_path
+from models.data.transforms import resolve_recipe_version
 from models.training.config import ClassifyTrainConfig, DetectTrainConfig, TrainConfig
 
 
@@ -35,15 +35,20 @@ def dump_resolved_train_config(config: TrainConfig) -> dict[str, Any]:
     payload = _jsonable(config)
     payload.pop("source_path", None)
     if isinstance(config, ClassifyTrainConfig):
-        recipe = config.data.transforms.recipe
         try:
-            recipe_path = str(resolve_recipe_path(recipe))
+            recipe_path = str(
+                resolve_recipe_version(
+                    config.data.transforms.name,
+                    config.data.transforms.version,
+                )
+            )
         except (FileNotFoundError, ValueError):
-            recipe_path = recipe
+            recipe_path = config.data.transforms.recipe
         payload.setdefault("data", {})
         if isinstance(payload["data"], dict):
             payload["data"]["transforms"] = {
-                "recipe": recipe,
+                "name": config.data.transforms.name,
+                "version": config.data.transforms.version,
                 "recipe_path": recipe_path,
             }
     elif isinstance(config, DetectTrainConfig):

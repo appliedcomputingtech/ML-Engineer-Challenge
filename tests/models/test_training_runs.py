@@ -29,15 +29,16 @@ from models.run_cli import main as run_cli_main
 from models.train import main
 from models.training.git_state import GitState, default_git_cwd, inspect_git
 from models.training.resolved_config import dump_resolved_train_config
-from tests.models.conftest import register_catalog_dataset
+from tests.models.conftest import publish_smoke_recipe, register_catalog_dataset
 from tests.models.test_train_smoke import (
     _make_image_folder,
-    _write_minimal_recipe,
     _write_train_config,
 )
 
 
-def _smoke_config(tmp_path: Path, catalog_db: Path) -> tuple[Path, Path]:
+def _smoke_config(
+    tmp_path: Path, catalog_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, Path]:
     train_root = _make_image_folder(tmp_path / "train")
     val_root = _make_image_folder(tmp_path / "val")
     train_id = register_catalog_dataset(
@@ -52,13 +53,12 @@ def _smoke_config(tmp_path: Path, catalog_db: Path) -> tuple[Path, Path]:
         root=val_root,
         num_classes=2,
     )
-    recipe = _write_minimal_recipe(tmp_path / "recipe.yml")
+    publish_smoke_recipe(tmp_path, monkeypatch)
     output_dir = tmp_path / "out"
     config_path = _write_train_config(
         tmp_path / "train.yml",
         train_dataset_id=train_id,
         val_dataset_id=val_id,
-        recipe=recipe,
         output_dir=output_dir,
     )
     return config_path, output_dir
@@ -153,7 +153,7 @@ def test_inspect_git_missing_binary(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_dirty_tree_without_flag_exits_nonzero(
     catalog_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config_path, _ = _smoke_config(tmp_path, catalog_db)
+    config_path, _ = _smoke_config(tmp_path, catalog_db, monkeypatch)
     monkeypatch.setattr(
         "models.train.inspect_git",
         lambda: GitState(sha="deadbeef", dirty=True),
@@ -166,7 +166,7 @@ def test_dirty_tree_without_flag_exits_nonzero(
 def test_train_cli_records_run_and_survives_source_edit(
     catalog_db: Path, tmp_path: Path, mlflow_env: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config_path, output_dir = _smoke_config(tmp_path, catalog_db)
+    config_path, output_dir = _smoke_config(tmp_path, catalog_db, monkeypatch)
     original = config_path.read_bytes()
     monkeypatch.setattr(
         "models.train.inspect_git",
@@ -177,6 +177,8 @@ def test_train_cli_records_run_and_survives_source_edit(
     assert (output_dir / "resolved_config.yml").is_file()
     resolved = yaml.safe_load((output_dir / "resolved_config.yml").read_text())
     assert resolved["data"]["train_dataset"]["root"]
+    assert resolved["data"]["transforms"]["name"] == "smoke_recipe"
+    assert resolved["data"]["transforms"]["version"] == "1"
     assert resolved["data"]["transforms"]["recipe_path"]
 
     config_path.write_text(config_path.read_text() + "\n# edited after train\n")
@@ -205,12 +207,14 @@ def test_train_cli_records_run_and_survives_source_edit(
         assert run.val_dataset_hash
         assert run.recipe_hash
         assert run.recipe_file_id is not None
+        recipe_path = Path(resolved["data"]["transforms"]["recipe_path"])
+        assert run.recipe_hash == hash_local_file(recipe_path).sha256
 
 
 def test_train_crash_marks_run_failed(
     catalog_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config_path, _ = _smoke_config(tmp_path, catalog_db)
+    config_path, _ = _smoke_config(tmp_path, catalog_db, monkeypatch)
     monkeypatch.setattr(
         "models.train.inspect_git",
         lambda: GitState(sha="abc123", dirty=False),
@@ -226,7 +230,7 @@ def test_train_crash_marks_run_failed(
 def test_allow_dirty_sets_reproducible_false(
     catalog_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config_path, _ = _smoke_config(tmp_path, catalog_db)
+    config_path, _ = _smoke_config(tmp_path, catalog_db, monkeypatch)
     monkeypatch.setattr(
         "models.train.inspect_git",
         lambda: GitState(sha="abc123", dirty=True),
@@ -325,6 +329,8 @@ def test_dump_resolved_classify_includes_roots(seeded_catalog: dict[str, str]) -
     config = load_train_config("configs/train/resnet50_cifar100.yml")
     payload = dump_resolved_train_config(config)
     assert payload["data"]["train_dataset"]["root"]
+    assert payload["data"]["transforms"]["name"] == "cifar100_classify"
+    assert payload["data"]["transforms"]["version"] == "1"
     assert payload["data"]["transforms"]["recipe_path"]
     assert payload["train"]["epochs"] == 20
 
@@ -356,7 +362,7 @@ def test_migration_adds_artifact_file_id_on_legacy_table(catalog_db: Path) -> No
 def test_allow_dirty_on_clean_tree_stays_reproducible(
     catalog_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config_path, _ = _smoke_config(tmp_path, catalog_db)
+    config_path, _ = _smoke_config(tmp_path, catalog_db, monkeypatch)
     monkeypatch.setattr(
         "models.train.inspect_git",
         lambda: GitState(sha="abc123", dirty=False),
@@ -392,7 +398,7 @@ def test_allow_dirty_on_clean_tree_stays_reproducible(
 def test_interrupt_marks_run_failed(
     catalog_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config_path, _ = _smoke_config(tmp_path, catalog_db)
+    config_path, _ = _smoke_config(tmp_path, catalog_db, monkeypatch)
     monkeypatch.setattr(
         "models.train.inspect_git",
         lambda: GitState(sha="abc123", dirty=False),
@@ -409,7 +415,7 @@ def test_interrupt_marks_run_failed(
 def test_mlflow_failure_keeps_succeeded_run(
     catalog_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config_path, output_dir = _smoke_config(tmp_path, catalog_db)
+    config_path, output_dir = _smoke_config(tmp_path, catalog_db, monkeypatch)
     checkpoint = output_dir / "best.pt"
     output_dir.mkdir(parents=True, exist_ok=True)
     checkpoint.write_bytes(b"ckpt")
@@ -445,7 +451,7 @@ def test_crash_prints_traceback(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    config_path, _ = _smoke_config(tmp_path, catalog_db)
+    config_path, _ = _smoke_config(tmp_path, catalog_db, monkeypatch)
     monkeypatch.setattr(
         "models.train.inspect_git",
         lambda: GitState(sha="abc123", dirty=False),
@@ -460,7 +466,7 @@ def test_crash_prints_traceback(
 def test_fail_training_run_swallows_catalog_errors(
     catalog_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config_path, _ = _smoke_config(tmp_path, catalog_db)
+    config_path, _ = _smoke_config(tmp_path, catalog_db, monkeypatch)
     monkeypatch.setattr(
         "models.train.inspect_git",
         lambda: GitState(sha="abc123", dirty=False),
@@ -507,7 +513,7 @@ def test_set_artifact_file_id_rejects_non_weights(catalog_db: Path) -> None:
 def test_run_cli_list_and_get(
     catalog_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
-    config_path, _ = _smoke_config(tmp_path, catalog_db)
+    config_path, _ = _smoke_config(tmp_path, catalog_db, monkeypatch)
     monkeypatch.setattr(
         "models.train.inspect_git",
         lambda: GitState(sha="abc123", dirty=False),

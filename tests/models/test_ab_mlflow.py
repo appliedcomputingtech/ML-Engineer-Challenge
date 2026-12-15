@@ -138,7 +138,10 @@ def ab_setup(tmp_path: Path, mlflow_env: Path, catalog_db: Path):
                             "root": str(data_root),
                             "split": "val",
                         },
-                        "transforms_recipe": "imagenet_classify",
+                        "transforms": {
+                            "name": "imagenet_classify",
+                            "version": "1",
+                        },
                         "image_size": 64,
                         "batch_size": 4,
                         "num_workers": 0,
@@ -182,7 +185,8 @@ def test_load_ab_config_shared_name(tmp_path: Path):
                         "name": "image_folder",
                         "root": str(data_root),
                         "split": "val",
-                    }
+                    },
+                    "transforms": {"name": "imagenet_classify", "version": "1"},
                 },
             }
         )
@@ -214,7 +218,8 @@ def test_load_ab_config_shared_name_with_versions(tmp_path: Path):
                         "name": "image_folder",
                         "root": str(data_root),
                         "split": "val",
-                    }
+                    },
+                    "transforms": {"name": "imagenet_classify", "version": "1"},
                 },
             }
         )

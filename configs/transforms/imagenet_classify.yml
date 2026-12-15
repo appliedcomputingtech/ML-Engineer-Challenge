@@ -2,10 +2,13 @@
 # Reference from a train config as:
 #   data:
 #     transforms:
-#       recipe: imagenet_classify
+#       name: imagenet_classify
+#       version: "1"
 #
 # Use $IMAGE_SIZE so training YAML `data.image_size` can override sizes.
 
+name: imagenet_classify
+version: "1"
 image_size: 224
 
 normalize:

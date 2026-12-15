@@ -299,7 +299,7 @@ def test_load_optimize_config_classifier_int8_with_image_folder(tmp_path: Path):
                 "root": str(calib_root),
                 "split": "val",
             },
-            "transforms_recipe": "imagenet_classify",
+            "transforms": {"name": "imagenet_classify", "version": "1"},
             "max_batches": 2,
         },
     }

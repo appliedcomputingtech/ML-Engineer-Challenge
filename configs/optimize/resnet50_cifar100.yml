@@ -24,7 +24,9 @@ calibration:
     name: cifar100
     root: datasets/cifar-100-python
     split: test
-  transforms_recipe: cifar100_classify
+  transforms:
+    name: cifar100_classify
+    version: "1"
   max_batches: 50
   num_workers: 4
 

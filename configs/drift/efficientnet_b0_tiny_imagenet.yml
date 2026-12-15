@@ -33,7 +33,9 @@ reference:
       name: tiny_imagenet
       root: datasets/tiny-imagenet-200/tiny-imagenet-200
       split: val
-    transforms_recipe: imagenet_classify
+    transforms:
+      name: imagenet_classify
+      version: "1"
     image_size: 224
     batch_size: 64
     num_workers: 4
@@ -45,7 +47,9 @@ current:
       name: tiny_imagenet
       root: datasets/tiny-imagenet-200/tiny-imagenet-200
       split: val
-    transforms_recipe: imagenet_classify
+    transforms:
+      name: imagenet_classify
+      version: "1"
     image_size: 224
     batch_size: 64
     num_workers: 4

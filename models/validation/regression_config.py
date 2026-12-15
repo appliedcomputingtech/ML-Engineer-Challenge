@@ -12,7 +12,7 @@ from models.architectures.efficientnet import _EFFICIENTNET_BUILDERS
 from models.architectures.resnet import _RESNET_BUILDERS
 from models.architectures.yolo import _YOLO_VARIANTS
 from models.data.resolve import materialize_dataset_spec
-from models.data.transforms import resolve_recipe_path
+from models.data.transforms import resolve_config_recipe_pin
 from models.training.config import _reject_disabled_mlflow
 from models.validation.ab_config import ABModelSide, _parse_side, _side_with_shared_name
 from models.validation.config import (
@@ -98,7 +98,6 @@ def _parse_eval(raw: Any, *, detection: bool) -> ValidateEvalConfig:
         max_batches = data.get("max_batches")
         return ValidateEvalConfig(
             dataset=dataset,
-            transforms_recipe=str(data.get("transforms_recipe") or "imagenet_classify"),
             image_size=int(data.get("image_size") or 640),
             batch_size=int(data.get("batch_size") or 16),
             num_workers=_int_with_default(data.get("num_workers"), 4),
@@ -106,11 +105,12 @@ def _parse_eval(raw: Any, *, detection: bool) -> ValidateEvalConfig:
             yolo_data_yaml=str(yolo_yaml),
         )
     dataset = materialize_dataset_spec(_parse_dataset_spec(data.get("dataset"), "eval"))
-    recipe = str(data.get("transforms_recipe") or "imagenet_classify")
-    resolve_recipe_path(recipe)
+    name, version, recipe_path = resolve_config_recipe_pin(data, field="eval")
     return ValidateEvalConfig(
         dataset=dataset,
-        transforms_recipe=recipe,
+        transforms_recipe=recipe_path,
+        transforms_name=name,
+        transforms_version=version,
         image_size=int(data.get("image_size") or 224),
         batch_size=int(data.get("batch_size") or 64),
         num_workers=_int_with_default(data.get("num_workers"), 4),

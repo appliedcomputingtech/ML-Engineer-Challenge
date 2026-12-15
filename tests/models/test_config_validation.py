@@ -40,7 +40,7 @@ def _base_classifier(dataset_id: str, **overrides) -> dict:
                 "split": "test",
             },
             "image_size": 32,
-            "transforms": {"recipe": "cifar100_classify"},
+            "transforms": {"name": "cifar100_classify", "version": "1"},
         },
         "train": {
             "epochs": 2,
@@ -125,7 +125,7 @@ def test_missing_dataset_root_rejected(tmp_path: Path, cifar_dataset_id: str):
                     "dataset_id": cifar_dataset_id,
                     "split": "test",
                 },
-                "transforms": {"recipe": "cifar100_classify"},
+                "transforms": {"name": "cifar100_classify", "version": "1"},
             },
         ),
     )
@@ -151,7 +151,7 @@ def test_bad_split_rejected(tmp_path: Path, cifar_dataset_id: str):
                     "dataset_id": cifar_dataset_id,
                     "split": "test",
                 },
-                "transforms": {"recipe": "cifar100_classify"},
+                "transforms": {"name": "cifar100_classify", "version": "1"},
             },
         ),
     )
@@ -177,11 +177,11 @@ def test_missing_transform_recipe_rejected(tmp_path: Path, cifar_dataset_id: str
                     "dataset_id": cifar_dataset_id,
                     "split": "test",
                 },
-                "transforms": {"recipe": "not_a_real_recipe"},
+                "transforms": {"name": "not_a_real_recipe", "version": "1"},
             },
         ),
     )
-    with pytest.raises(FileNotFoundError, match="Transform recipe not found"):
+    with pytest.raises(ValueError, match="Unknown transform recipe"):
         load_train_config(path)
 
 
