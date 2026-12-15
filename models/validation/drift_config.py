@@ -10,11 +10,89 @@ import yaml
 
 from models.architectures.efficientnet import _EFFICIENTNET_BUILDERS
 from models.architectures.resnet import _RESNET_BUILDERS
-from models.data.resolve import materialize_dataset_spec
 from models.data.transforms import resolve_config_recipe_pin
+from models.job_config import (
+    materialize_job_dataset,
+    optional_mapping,
+    reject_eval_keys,
+    reject_unknown_keys,
+)
 from models.training.config import _reject_disabled_mlflow
 from models.validation.config import ValidateEvalConfig, _parse_dataset_spec
 from models.validation.drift import DriftThresholds
+
+_TOP_LEVEL_KEYS = frozenset(
+    {
+        "experiment",
+        "embedding_model",
+        "prediction_model",
+        "model",
+        "reference",
+        "current",
+        "reference_run_id",
+        "include_prediction_drift",
+        "gate_on_prediction_drift",
+        "thresholds",
+        "mlflow",
+    }
+)
+_EXPERIMENT_KEYS = frozenset({"name", "output_dir", "device"})
+_MODEL_KEYS = frozenset(
+    {
+        "architecture",
+        "variant",
+        "num_classes",
+        "model_id",
+        "mlflow_model_uri",
+        "mlflow_model_name",
+        "mlflow_model_version",
+        "mlflow_model_alias",
+        "weights_path",
+        "pretrained",
+    }
+)
+_CURRENT_KEYS = frozenset(
+    {
+        "eval",
+        "embeddings_path",
+        "embeddings_projected",
+        "scores_path",
+        "predictions_path",
+    }
+)
+_REFERENCE_KEYS = frozenset({"eval"})
+_THRESHOLD_KEYS = frozenset({"max_psi", "alpha", "max_ks_frac_failed"})
+_MLFLOW_KEYS = frozenset({"enabled"})
+
+
+def _reject_drift_keys(raw: dict[str, Any]) -> None:
+    """Reject unknown drift YAML keys before catalog lookup."""
+    reject_unknown_keys(raw, _TOP_LEVEL_KEYS, path="config")
+    experiment = optional_mapping(raw, "experiment", path="config")
+    if experiment is not None:
+        reject_unknown_keys(experiment, _EXPERIMENT_KEYS, path="experiment")
+    for label in ("embedding_model", "prediction_model", "model"):
+        mapping = optional_mapping(raw, label, path="config")
+        if mapping is not None:
+            reject_unknown_keys(mapping, _MODEL_KEYS, path=label)
+    current = optional_mapping(raw, "current", path="config")
+    if current is not None:
+        reject_unknown_keys(current, _CURRENT_KEYS, path="current")
+        eval_raw = current.get("eval")
+        if isinstance(eval_raw, dict):
+            reject_eval_keys(eval_raw, detection=False, path="current.eval")
+    reference = optional_mapping(raw, "reference", path="config")
+    if reference is not None:
+        reject_unknown_keys(reference, _REFERENCE_KEYS, path="reference")
+        eval_raw = reference.get("eval")
+        if isinstance(eval_raw, dict):
+            reject_eval_keys(eval_raw, detection=False, path="reference.eval")
+    thresholds = optional_mapping(raw, "thresholds", path="config")
+    if thresholds is not None:
+        reject_unknown_keys(thresholds, _THRESHOLD_KEYS, path="thresholds")
+    mlflow = optional_mapping(raw, "mlflow", path="config")
+    if mlflow is not None:
+        reject_unknown_keys(mlflow, _MLFLOW_KEYS, path="mlflow")
 
 
 @dataclass
@@ -187,7 +265,7 @@ def _parse_model(raw: Any, *, label: str, default_alias: bool) -> DriftModelConf
 
 def _parse_eval(raw: Any, label: str) -> ValidateEvalConfig:
     data = _require_mapping(raw, label)
-    dataset = materialize_dataset_spec(_parse_dataset_spec(data.get("dataset"), "eval"))
+    dataset = materialize_job_dataset(_parse_dataset_spec(data.get("dataset"), "eval"))
     name, version, recipe_path = resolve_config_recipe_pin(data, field=label)
     max_batches = data.get("max_batches")
     return ValidateEvalConfig(
@@ -209,6 +287,7 @@ def load_drift_config(path: str | Path) -> DriftConfig:
     raw = yaml.safe_load(path.read_text())
     data = _require_mapping(raw, "drift config")
     _reject_disabled_mlflow(data)
+    _reject_drift_keys(data)
 
     exp_raw = _require_mapping(data.get("experiment"), "experiment")
     experiment = DriftExperimentConfig(

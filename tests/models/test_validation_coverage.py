@@ -27,7 +27,6 @@ from models.validation.config import (
     ValidateModelConfig,
     load_validate_config,
 )
-from models.validation.regression_config import load_regression_config
 from models.validation.detect_eval import (
     _metric_from_results,
     evaluate_detector,
@@ -37,6 +36,8 @@ from models.validation.detect_eval import (
 from models.validation.gates import GateThresholds, evaluate_gates
 from models.validation.metrics import MAP50_95, MIN_PER_CLASS_AP50, SIZE_MB, TOP1
 from models.validation.pipeline import run_validate
+from models.validation.regression_config import load_regression_config
+from tests.models.conftest import register_folder_dataset, register_yolo_dataset
 
 
 def _write_images(root: Path) -> Path:
@@ -49,8 +50,11 @@ def _write_images(root: Path) -> Path:
     return root
 
 
-def test_num_workers_zero_preserved_in_validate_and_ab(tmp_path: Path):
+def test_num_workers_zero_preserved_in_validate_and_ab(
+    tmp_path: Path, catalog_db: Path
+):
     data_root = _write_images(tmp_path / "images")
+    dataset_id = register_folder_dataset(data_root, "workers_folder")
     val_path = tmp_path / "val.yml"
     val_path.write_text(
         yaml.dump(
@@ -63,11 +67,7 @@ def test_num_workers_zero_preserved_in_validate_and_ab(tmp_path: Path):
                     "mlflow_model_uri": "models:/x/1",
                 },
                 "eval": {
-                    "dataset": {
-                        "name": "image_folder",
-                        "root": str(data_root),
-                        "split": "val",
-                    },
+                    "dataset": {"dataset_id": dataset_id, "split": "val"},
                     "transforms": {"name": "imagenet_classify", "version": "1"},
                     "num_workers": 0,
                 },
@@ -89,11 +89,7 @@ def test_num_workers_zero_preserved_in_validate_and_ab(tmp_path: Path):
                 "baseline": {"mlflow_model_uri": "models:/x/1"},
                 "candidate": {"mlflow_model_uri": "models:/x/2"},
                 "eval": {
-                    "dataset": {
-                        "name": "image_folder",
-                        "root": str(data_root),
-                        "split": "val",
-                    },
+                    "dataset": {"dataset_id": dataset_id, "split": "val"},
                     "transforms": {"name": "imagenet_classify", "version": "1"},
                     "num_workers": 0,
                 },
@@ -115,11 +111,7 @@ def test_num_workers_zero_preserved_in_validate_and_ab(tmp_path: Path):
                 "baseline": {"mlflow_model_uri": "models:/x/1"},
                 "candidate": {"mlflow_model_uri": "models:/x/2"},
                 "eval": {
-                    "dataset": {
-                        "name": "image_folder",
-                        "root": str(data_root),
-                        "split": "val",
-                    },
+                    "dataset": {"dataset_id": dataset_id, "split": "val"},
                     "transforms": {"name": "imagenet_classify", "version": "1"},
                     "num_workers": 0,
                 },
@@ -672,8 +664,9 @@ def test_run_validate_promotes_with_model_id_only(
     assert promote_mock.call_args.kwargs["model_id"] == model_id
 
 
-def test_ab_cli_promoted_and_challenger_wins(tmp_path: Path):
+def test_ab_cli_promoted_and_challenger_wins(tmp_path: Path, catalog_db: Path):
     data_root = _write_images(tmp_path / "images")
+    dataset_id = register_folder_dataset(data_root, "ab_cli_folder")
     cfg = tmp_path / "ab.yml"
     cfg.write_text(
         yaml.dump(
@@ -687,11 +680,7 @@ def test_ab_cli_promoted_and_challenger_wins(tmp_path: Path):
                 "baseline": {"mlflow_model_uri": "models:/x/1"},
                 "candidate": {"mlflow_model_uri": "models:/x/2"},
                 "eval": {
-                    "dataset": {
-                        "name": "image_folder",
-                        "root": str(data_root),
-                        "split": "val",
-                    },
+                    "dataset": {"dataset_id": dataset_id, "split": "val"},
                     "transforms": {"name": "imagenet_classify", "version": "1"},
                     "num_workers": 0,
                 },
@@ -707,7 +696,7 @@ def test_ab_cli_promoted_and_challenger_wins(tmp_path: Path):
             "decision": {"reasons": []},
         },
     ):
-        assert ab_main(["--config", str(cfg)]) == 0
+        assert ab_main(["--config", str(cfg), "--allow-dirty"]) == 0
 
     with patch(
         "models.ab_test.run_ab_test",
@@ -717,11 +706,12 @@ def test_ab_cli_promoted_and_challenger_wins(tmp_path: Path):
             "decision": {"reasons": []},
         },
     ):
-        assert ab_main(["--config", str(cfg)]) == 0
+        assert ab_main(["--config", str(cfg), "--allow-dirty"]) == 0
 
 
-def test_validate_cli_promote_disabled_message(tmp_path: Path):
+def test_validate_cli_promote_disabled_message(tmp_path: Path, catalog_db: Path):
     data_root = _write_images(tmp_path / "images")
+    dataset_id = register_folder_dataset(data_root, "val_cli_folder")
     cfg = tmp_path / "v.yml"
     cfg.write_text(
         yaml.dump(
@@ -734,11 +724,7 @@ def test_validate_cli_promote_disabled_message(tmp_path: Path):
                     "mlflow_model_uri": "models:/x/1",
                 },
                 "eval": {
-                    "dataset": {
-                        "name": "image_folder",
-                        "root": str(data_root),
-                        "split": "val",
-                    },
+                    "dataset": {"dataset_id": dataset_id, "split": "val"},
                     "transforms": {"name": "imagenet_classify", "version": "1"},
                     "num_workers": 0,
                 },
@@ -753,15 +739,18 @@ def test_validate_cli_promote_disabled_message(tmp_path: Path):
             "gates": {"failures": []},
         },
     ):
-        assert validate_main(["--config", str(cfg)]) == 0
+        assert validate_main(["--config", str(cfg), "--allow-dirty"]) == 0
 
 
-def test_ab_detect_config_and_pipeline_mocked(tmp_path: Path):
+def test_ab_detect_config_and_pipeline_mocked(tmp_path: Path, catalog_db: Path):
     from models.mlflow_tracking.resolve import ResolvedCheckpoint
     from models.validation.ab_pipeline import run_ab_test
 
-    data_yaml = tmp_path / "data.yaml"
+    yolo_root = tmp_path / "yolo_ds"
+    yolo_root.mkdir()
+    data_yaml = yolo_root / "data.yaml"
     data_yaml.write_text("names: {0: a}\n")
+    dataset_id = register_yolo_dataset(yolo_root, "ab_yolo")
     cfg_path = tmp_path / "ab_det.yml"
     cfg_path.write_text(
         yaml.dump(
@@ -774,7 +763,10 @@ def test_ab_detect_config_and_pipeline_mocked(tmp_path: Path):
                 "model": {"architecture": "yolo", "variant": "yolov8n"},
                 "baseline": {"mlflow_model_uri": "models:/y/1"},
                 "candidate": {"mlflow_model_uri": "models:/y/2"},
-                "eval": {"yolo_data_yaml": str(data_yaml), "num_workers": 0},
+                "eval": {
+                    "dataset": {"dataset_id": dataset_id, "split": "val"},
+                    "num_workers": 0,
+                },
                 "promote": False,
             }
         )
@@ -829,13 +821,16 @@ def test_ab_detect_config_and_pipeline_mocked(tmp_path: Path):
     assert summary["pvalue_primary"] == 1.0
 
 
-def test_ab_promotes_with_model_id_only(tmp_path: Path, mlflow_env: Path):
+def test_ab_promotes_with_model_id_only(
+    tmp_path: Path, mlflow_env: Path, catalog_db: Path
+):
     from models.db.catalog_models import PromoteResult
     from models.mlflow_tracking.resolve import ResolvedCheckpoint
     from models.validation.ab import ABDecision
     from models.validation.ab_pipeline import run_ab_test
 
     data_root = _write_images(tmp_path / "images")
+    dataset_id = register_folder_dataset(data_root, "ab_promote_folder")
     cfg_path = tmp_path / "ab_mid.yml"
     cfg_path.write_text(
         yaml.dump(
@@ -853,11 +848,7 @@ def test_ab_promotes_with_model_id_only(tmp_path: Path, mlflow_env: Path):
                 "baseline": {"mlflow_model_uri": "models:/y/1"},
                 "candidate": {"model_id": "33333333-3333-3333-3333-333333333333"},
                 "eval": {
-                    "dataset": {
-                        "name": "image_folder",
-                        "root": str(data_root),
-                        "split": "val",
-                    },
+                    "dataset": {"dataset_id": dataset_id, "split": "val"},
                     "transforms": {"name": "imagenet_classify", "version": "1"},
                     "num_workers": 0,
                 },

@@ -107,6 +107,9 @@ def regression_setup(tmp_path: Path, mlflow_env: Path, catalog_db: Path):
     """Register baseline + candidate; seed validate/optimize metrics."""
     configure_mlflow()
     data_root = _write_image_folder(tmp_path / "images")
+    from tests.models.conftest import register_folder_dataset
+
+    dataset_id = register_folder_dataset(data_root, "reg_folder")
 
     def _register(name: str, seed: int) -> tuple[str, Path]:
         model = EfficientNetModel(
@@ -213,11 +216,7 @@ def regression_setup(tmp_path: Path, mlflow_env: Path, catalog_db: Path):
                     "baseline": {"mlflow_model_alias": "production_ready"},
                     "candidate": {"mlflow_model_alias": "challenger"},
                     "eval": {
-                        "dataset": {
-                            "name": "image_folder",
-                            "root": str(data_root),
-                            "split": "val",
-                        },
+                        "dataset": {"dataset_id": dataset_id, "split": "val"},
                         "transforms": {
                             "name": "imagenet_classify",
                             "version": "1",
@@ -266,4 +265,4 @@ def test_regression_pipeline_fail_and_cli(regression_setup, mlflow_env):
     summary = run_regression(load_regression_config(cfg_path))
     assert summary["regression_passed"] == 0
     assert any(c["failed"] and c["name"] == "latency_ratio" for c in summary["checks"])
-    assert regression_main(["--config", str(cfg_path)]) == 1
+    assert regression_main(["--config", str(cfg_path), "--allow-dirty"]) == 1

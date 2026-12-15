@@ -11,9 +11,18 @@ import yaml
 from models.architectures.efficientnet import _EFFICIENTNET_BUILDERS
 from models.architectures.resnet import _RESNET_BUILDERS
 from models.architectures.yolo import _YOLO_VARIANTS
-from models.data.resolve import materialize_dataset_spec, parse_dataset_mapping
 from models.data.specs import DatasetSpec
 from models.data.transforms import resolve_config_recipe_pin
+from models.job_config import (
+    GATE_KEYS,
+    MLFLOW_MODEL_KEYS,
+    materialize_job_dataset,
+    optional_mapping,
+    reject_eval_keys,
+    reject_unknown_keys,
+    require_job_dataset,
+    resolve_yolo_dataset,
+)
 from models.training.config import _reject_disabled_mlflow
 from models.validation.gates import GateThresholds
 
@@ -22,6 +31,30 @@ _DETECT_ARCHITECTURES = frozenset({"yolo"})
 _SUPPORTED_ARCHITECTURES = _CLASSIFY_ARCHITECTURES | _DETECT_ARCHITECTURES
 _SUPPORTED_DATASET_NAMES = frozenset({"cifar100", "tiny_imagenet", "image_folder"})
 _SUPPORTED_ARTIFACTS = frozenset({"pytorch", "onnx", "onnx_int8"})
+_TOP_LEVEL_KEYS = frozenset(
+    {
+        "experiment",
+        "model",
+        "artifacts",
+        "eval",
+        "gates",
+        "embedding_reference",
+        "promote_production_ready",
+        "mlflow",
+    }
+)
+_EXPERIMENT_KEYS = frozenset({"name", "output_dir", "device"})
+_EMBEDDING_KEYS = frozenset(
+    {
+        "enabled",
+        "n_components",
+        "max_ref_embeddings",
+        "n_bins",
+        "n_clusters",
+        "random_state",
+    }
+)
+_MLFLOW_KEYS = frozenset({"enabled"})
 
 _ARTIFACT_TO_EXPORT_FILE = {
     "onnx": "model.onnx",
@@ -131,20 +164,30 @@ def _int_with_default(raw: Any, default: int) -> int:
 
 
 def _parse_dataset_spec(raw: Any, role: str) -> DatasetSpec:
-    data = _require_mapping(raw, f"eval.dataset ({role})")
     default_split = "val" if role == "eval" else "train"
-    try:
-        spec = parse_dataset_mapping(data, default_split)
-    except ValueError as exc:
-        raise ValueError(f"eval.dataset: {exc}") from exc
-    if spec.name and spec.name not in _SUPPORTED_DATASET_NAMES:
-        # Catalog-only specs omit name until materialize.
-        if not (spec.dataset_id or spec.slug):
-            raise ValueError(
-                f"Unsupported eval.dataset.name {spec.name!r}; "
-                f"expected one of {sorted(_SUPPORTED_DATASET_NAMES)}"
-            )
-    return spec
+    return require_job_dataset(raw, role=f"{role}.dataset", default_split=default_split)
+
+
+def _reject_validate_keys(raw: dict[str, Any], *, detection: bool) -> None:
+    """Reject unknown validate YAML keys before catalog lookup."""
+    reject_unknown_keys(raw, _TOP_LEVEL_KEYS, path="config")
+    experiment = optional_mapping(raw, "experiment", path="config")
+    if experiment is not None:
+        reject_unknown_keys(experiment, _EXPERIMENT_KEYS, path="experiment")
+    model = optional_mapping(raw, "model", path="config") or {}
+    reject_unknown_keys(model, MLFLOW_MODEL_KEYS, path="model")
+    eval_raw = optional_mapping(raw, "eval", path="config")
+    if eval_raw is not None:
+        reject_eval_keys(eval_raw, detection=detection, path="eval")
+    gates = optional_mapping(raw, "gates", path="config")
+    if gates is not None:
+        reject_unknown_keys(gates, GATE_KEYS, path="gates")
+    embedding = optional_mapping(raw, "embedding_reference", path="config")
+    if embedding is not None:
+        reject_unknown_keys(embedding, _EMBEDDING_KEYS, path="embedding_reference")
+    mlflow = optional_mapping(raw, "mlflow", path="config")
+    if mlflow is not None:
+        reject_unknown_keys(mlflow, _MLFLOW_KEYS, path="mlflow")
 
 
 def _parse_gates(raw: Any) -> GateThresholds:
@@ -228,27 +271,19 @@ def _has_pinned_model_identity(model: ValidateModelConfig) -> bool:
 def _parse_eval(raw: Any, *, detection: bool) -> ValidateEvalConfig:
     data = _require_mapping(raw, "eval")
     max_batches = data.get("max_batches")
-    yolo_yaml = data.get("yolo_data_yaml")
     if detection:
-        if not yolo_yaml:
-            raise ValueError("Detection validate configs require eval.yolo_data_yaml")
-        # Dataset block optional for YOLO (Ultralytics uses the data YAML).
-        if data.get("dataset") is not None:
-            dataset = materialize_dataset_spec(
-                _parse_dataset_spec(data["dataset"], "eval")
-            )
-        else:
-            dataset = DatasetSpec(name="image_folder", root=None, split="val")
+        spec = require_job_dataset(data.get("dataset"), role="eval.dataset")
+        dataset, yolo_yaml = resolve_yolo_dataset(spec, role="eval.dataset")
         return ValidateEvalConfig(
             dataset=dataset,
             image_size=int(data.get("image_size") or 640),
             batch_size=int(data.get("batch_size") or 16),
             num_workers=_int_with_default(data.get("num_workers"), 4),
             max_batches=int(max_batches) if max_batches is not None else None,
-            yolo_data_yaml=str(yolo_yaml),
+            yolo_data_yaml=yolo_yaml,
         )
 
-    dataset = materialize_dataset_spec(_parse_dataset_spec(data.get("dataset"), "eval"))
+    dataset = materialize_job_dataset(_parse_dataset_spec(data.get("dataset"), "eval"))
     name, version, recipe_path = resolve_config_recipe_pin(data, field="eval")
     return ValidateEvalConfig(
         dataset=dataset,
@@ -324,6 +359,7 @@ def load_validate_config(path: str | Path) -> ValidateConfig:
         device=str(exp_raw.get("device") or "auto"),
     )
     model = _parse_model(data.get("model"))
+    _reject_validate_keys(data, detection=model.architecture in _DETECT_ARCHITECTURES)
     if not (model.mlflow_model_uri or model.mlflow_model_name):
         raise ValueError(
             "Validate requires model.mlflow_model_uri or model.mlflow_model_name "

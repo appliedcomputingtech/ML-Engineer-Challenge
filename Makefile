@@ -27,28 +27,28 @@ train: ## Train from a YAML config (CONFIG=configs/train/....yml; ALLOW_DIRTY=1 
 	@if [ -z "$(CONFIG)" ]; then echo "Usage: make train CONFIG=configs/train/resnet50_cifar100.yml"; exit 1; fi
 	uv run python -m models.train --config $(CONFIG) $(if $(filter 1 true yes TRUE YES,$(ALLOW_DIRTY)),--allow-dirty,)
 
-optimize: ## Export/quantize from a YAML config (CONFIG=configs/optimize/....yml)
+optimize: ## Export/quantize from a YAML config (CONFIG=configs/optimize/....yml; ALLOW_DIRTY=1 to permit a dirty tree)
 	@if [ -z "$(CONFIG)" ]; then echo "Usage: make optimize CONFIG=configs/optimize/efficientnet_b0_tiny_imagenet.yml"; exit 1; fi
-	uv run python -m models.optimize --config $(CONFIG)
+	uv run python -m models.optimize --config $(CONFIG) $(if $(filter 1 true yes TRUE YES,$(ALLOW_DIRTY)),--allow-dirty,)
 
 benchmarks: ## Aggregate MLflow optimize metrics into benchmarks/ comparison report
 	uv run python -m models.benchmarks_report --output-dir benchmarks
 
-validate: ## Release-gate validate from a YAML config (CONFIG=configs/validate/....yml)
+validate: ## Release-gate validate from a YAML config (CONFIG=configs/validate/....yml; ALLOW_DIRTY=1 to permit a dirty tree)
 	@if [ -z "$(CONFIG)" ]; then echo "Usage: make validate CONFIG=configs/validate/efficientnet_b0_tiny_imagenet.yml"; exit 1; fi
-	uv run python -m models.validate --config $(CONFIG)
+	uv run python -m models.validate --config $(CONFIG) $(if $(filter 1 true yes TRUE YES,$(ALLOW_DIRTY)),--allow-dirty,)
 
-ab_test: ## Offline A/B test from a YAML config (CONFIG=configs/ab_test/....yml)
+ab_test: ## Offline A/B test from a YAML config (CONFIG=configs/ab_test/....yml; ALLOW_DIRTY=1 to permit a dirty tree)
 	@if [ -z "$(CONFIG)" ]; then echo "Usage: make ab_test CONFIG=configs/ab_test/efficientnet_b0_tiny_imagenet.yml"; exit 1; fi
-	uv run python -m models.ab_test --config $(CONFIG)
+	uv run python -m models.ab_test --config $(CONFIG) $(if $(filter 1 true yes TRUE YES,$(ALLOW_DIRTY)),--allow-dirty,)
 
-drift: ## Drift detection vs validate reference (CONFIG=configs/drift/....yml)
+drift: ## Drift detection vs validate reference (CONFIG=configs/drift/....yml; ALLOW_DIRTY=1 to permit a dirty tree)
 	@if [ -z "$(CONFIG)" ]; then echo "Usage: make drift CONFIG=configs/drift/efficientnet_b0_tiny_imagenet.yml"; exit 1; fi
-	uv run python -m models.drift --config $(CONFIG)
+	uv run python -m models.drift --config $(CONFIG) $(if $(filter 1 true yes TRUE YES,$(ALLOW_DIRTY)),--allow-dirty,)
 
-regression: ## Performance regression vs production_ready (CONFIG=configs/regression/....yml)
+regression: ## Performance regression vs production_ready (CONFIG=configs/regression/....yml; ALLOW_DIRTY=1 to permit a dirty tree)
 	@if [ -z "$(CONFIG)" ]; then echo "Usage: make regression CONFIG=configs/regression/efficientnet_b0_tiny_imagenet.yml"; exit 1; fi
-	uv run python -m models.regression --config $(CONFIG)
+	uv run python -m models.regression --config $(CONFIG) $(if $(filter 1 true yes TRUE YES,$(ALLOW_DIRTY)),--allow-dirty,)
 
 db-up: ## Start local Postgres (docker compose) and wait until healthy
 	docker compose up -d --wait postgres

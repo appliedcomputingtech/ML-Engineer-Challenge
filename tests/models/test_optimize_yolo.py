@@ -150,15 +150,20 @@ def test_yolo_onnx_export_copies_and_skips_engines(
     mock_model.export.assert_called()
 
 
-def test_yolo_int8_onnx_export_mocked(tmp_path: Path, monkeypatch, mlflow_env: Path):
-    from tests.models.conftest import register_local_checkpoint
+def test_yolo_int8_onnx_export_mocked(
+    tmp_path: Path, monkeypatch, mlflow_env: Path, catalog_db: Path
+):
+    from tests.models.conftest import register_local_checkpoint, register_yolo_dataset
 
     monkeypatch.chdir(tmp_path)
     weights = tmp_path / "best.pt"
     weights.write_bytes(b"weights")
     model_uri = register_local_checkpoint("yolo_int8_export", weights)
-    data_yaml = tmp_path / "data.yaml"
+    yolo_root = tmp_path / "yolo_ds"
+    yolo_root.mkdir()
+    data_yaml = yolo_root / "data.yaml"
     data_yaml.write_text("path: .\ntrain: images\nval: images\nnames: {0: a}\n")
+    dataset_id = register_yolo_dataset(yolo_root, "yolo_int8")
     int8_onnx = tmp_path / "best_int8.onnx"
 
     mock_model = MagicMock()
@@ -180,7 +185,7 @@ def test_yolo_int8_onnx_export_mocked(tmp_path: Path, monkeypatch, mlflow_env: P
             "mlflow_model_uri": model_uri,
         },
         "export": {"formats": ["onnx_int8"], "image_size": 640},
-        "calibration": {"yolo_data_yaml": str(data_yaml)},
+        "calibration": {"dataset": {"dataset_id": dataset_id, "split": "val"}},
     }
     config_path = tmp_path / "opt.yml"
     config_path.write_text(yaml.safe_dump(cfg))

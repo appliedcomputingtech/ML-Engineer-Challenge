@@ -115,6 +115,25 @@ def publish_smoke_recipe(
     )
 
 
+def register_folder_dataset(root: Path, slug: str, *, num_classes: int = 2) -> str:
+    """Register an image-folder catalog row and return its ``dataset_id``."""
+    return register_catalog_dataset(
+        slug=slug,
+        format="image_folder",
+        root=root,
+        num_classes=num_classes,
+    )
+
+
+def register_yolo_dataset(root: Path, slug: str) -> str:
+    """Register a YOLO catalog row and return its ``dataset_id``."""
+    return register_catalog_dataset(
+        slug=slug,
+        format="yolo",
+        root=root,
+    )
+
+
 def register_catalog_dataset(
     *,
     slug: str,

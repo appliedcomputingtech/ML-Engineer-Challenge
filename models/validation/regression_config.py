@@ -11,8 +11,16 @@ import yaml
 from models.architectures.efficientnet import _EFFICIENTNET_BUILDERS
 from models.architectures.resnet import _RESNET_BUILDERS
 from models.architectures.yolo import _YOLO_VARIANTS
-from models.data.resolve import materialize_dataset_spec
 from models.data.transforms import resolve_config_recipe_pin
+from models.job_config import (
+    AB_SIDE_KEYS,
+    materialize_job_dataset,
+    optional_mapping,
+    reject_eval_keys,
+    reject_unknown_keys,
+    require_job_dataset,
+    resolve_yolo_dataset,
+)
 from models.training.config import _reject_disabled_mlflow
 from models.validation.ab_config import ABModelSide, _parse_side, _side_with_shared_name
 from models.validation.config import (
@@ -24,6 +32,44 @@ from models.validation.regression import RegressionBudgets
 
 _CLASSIFY = frozenset({"resnet", "efficientnet"})
 _DETECT = frozenset({"yolo"})
+_TOP_LEVEL_KEYS = frozenset(
+    {"experiment", "model", "baseline", "candidate", "eval", "budgets", "mlflow"}
+)
+_EXPERIMENT_KEYS = frozenset({"name", "output_dir", "device"})
+_MODEL_KEYS = frozenset({"architecture", "variant", "num_classes", "mlflow_model_name"})
+_BUDGET_KEYS = frozenset(
+    {
+        "max_top1_drop",
+        "max_macro_f1_drop",
+        "max_map50_95_drop",
+        "max_ece_increase",
+        "max_latency_ratio",
+        "max_size_mb_increase",
+    }
+)
+_MLFLOW_KEYS = frozenset({"enabled"})
+
+
+def _reject_regression_keys(raw: dict[str, Any], *, detection: bool) -> None:
+    """Reject unknown regression YAML keys before catalog lookup."""
+    reject_unknown_keys(raw, _TOP_LEVEL_KEYS, path="config")
+    experiment = optional_mapping(raw, "experiment", path="config")
+    if experiment is not None:
+        reject_unknown_keys(experiment, _EXPERIMENT_KEYS, path="experiment")
+    model = optional_mapping(raw, "model", path="config") or {}
+    reject_unknown_keys(model, _MODEL_KEYS, path="model")
+    for side in ("baseline", "candidate"):
+        mapping = optional_mapping(raw, side, path="config") or {}
+        reject_unknown_keys(mapping, AB_SIDE_KEYS, path=side)
+    eval_raw = optional_mapping(raw, "eval", path="config")
+    if eval_raw is not None:
+        reject_eval_keys(eval_raw, detection=detection, path="eval")
+    budgets = optional_mapping(raw, "budgets", path="config")
+    if budgets is not None:
+        reject_unknown_keys(budgets, _BUDGET_KEYS, path="budgets")
+    mlflow = optional_mapping(raw, "mlflow", path="config")
+    if mlflow is not None:
+        reject_unknown_keys(mlflow, _MLFLOW_KEYS, path="mlflow")
 
 
 @dataclass
@@ -87,13 +133,9 @@ def _parse_budgets(raw: Any) -> RegressionBudgets:
 def _parse_eval(raw: Any, *, detection: bool) -> ValidateEvalConfig:
     data = _require_mapping(raw, "eval")
     if detection:
-        yolo_yaml = data.get("yolo_data_yaml")
-        if not yolo_yaml:
-            raise ValueError("Detection regression requires eval.yolo_data_yaml")
-        default_ds = {"name": "image_folder", "root": ".", "split": "val"}
-        dataset = materialize_dataset_spec(
-            _parse_dataset_spec(data.get("dataset") or default_ds, "eval"),
-            require_exists=False,
+        spec = require_job_dataset(data.get("dataset"), role="eval.dataset")
+        dataset, yolo_yaml = resolve_yolo_dataset(
+            spec, role="eval.dataset", require_exists=True
         )
         max_batches = data.get("max_batches")
         return ValidateEvalConfig(
@@ -102,9 +144,9 @@ def _parse_eval(raw: Any, *, detection: bool) -> ValidateEvalConfig:
             batch_size=int(data.get("batch_size") or 16),
             num_workers=_int_with_default(data.get("num_workers"), 4),
             max_batches=int(max_batches) if max_batches is not None else None,
-            yolo_data_yaml=str(yolo_yaml),
+            yolo_data_yaml=yolo_yaml,
         )
-    dataset = materialize_dataset_spec(_parse_dataset_spec(data.get("dataset"), "eval"))
+    dataset = materialize_job_dataset(_parse_dataset_spec(data.get("dataset"), "eval"))
     name, version, recipe_path = resolve_config_recipe_pin(data, field="eval")
     return ValidateEvalConfig(
         dataset=dataset,
@@ -137,6 +179,7 @@ def load_regression_config(path: str | Path) -> RegressionConfig:
 
     model_raw = _require_mapping(data.get("model"), "model")
     architecture = str(model_raw.get("architecture") or "").strip().lower()
+    _reject_regression_keys(data, detection=architecture in _DETECT)
     variant = str(model_raw.get("variant") or "").strip()
     if architecture in _CLASSIFY:
         if architecture == "resnet":

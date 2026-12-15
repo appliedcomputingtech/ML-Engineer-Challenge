@@ -21,8 +21,7 @@ export:
 
 calibration:
   dataset:
-    name: cifar100
-    root: datasets/cifar-100-python
+    dataset_id: c61c706e-162f-5ef9-a8f1-62150d458ed9  # cifar100_test@1
     split: test
   transforms:
     name: cifar100_classify

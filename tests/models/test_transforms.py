@@ -51,7 +51,9 @@ def test_load_imagenet_recipe_respects_image_size():
 
 
 def test_load_cifar_recipe():
-    pair = load_transform_recipe("configs/transforms/cifar100_classify.yml", image_size=64)
+    pair = load_transform_recipe(
+        "configs/transforms/cifar100_classify.yml", image_size=64
+    )
     image = Image.fromarray(np.zeros((32, 32, 3), dtype=np.uint8))
     assert pair.train(image).shape == (3, 64, 64)
 
@@ -150,10 +152,10 @@ def test_incomplete_recipe_yaml_rejected(
 
 
 def test_validate_eval_pin_survives_second_recipe_version(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, catalog_db: Path
 ):
     from models.validation.config import load_validate_config
-    from tests.models.conftest import publish_transform_recipe
+    from tests.models.conftest import publish_transform_recipe, register_folder_dataset
 
     source = resolve_recipe_version("imagenet_classify", "1")
     raw = yaml.safe_load(source.read_text())
@@ -164,6 +166,7 @@ def test_validate_eval_pin_survives_second_recipe_version(
     for cls in ("a", "b"):
         (data_root / cls).mkdir(parents=True)
         Image.new("RGB", (16, 16), color=(1, 2, 3)).save(data_root / cls / "0.png")
+    dataset_id = register_folder_dataset(data_root, "pin_folder")
     cfg_path = tmp_path / "validate.yml"
     cfg_path.write_text(
         f"""
@@ -178,8 +181,7 @@ model:
   mlflow_model_version: "1"
 eval:
   dataset:
-    name: image_folder
-    root: {data_root}
+    dataset_id: {dataset_id}
     split: val
   transforms:
     name: imagenet_classify

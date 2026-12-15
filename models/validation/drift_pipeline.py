@@ -12,6 +12,7 @@ from scipy.special import softmax
 
 from models.architectures.efficientnet import EfficientNetModel
 from models.architectures.resnet import ResNetModel
+from models.job_lineage import persist_job_end, persist_job_start
 from models.mlflow_tracking.lineage import MODEL_TYPE_CLASSIFICATION
 from models.mlflow_tracking.resolve import resolve_optimize_checkpoint
 from models.mlflow_tracking.settings import MlflowSettings
@@ -174,6 +175,7 @@ def run_drift(
     """Execute drift detection; never moves registry aliases."""
     output_dir = Path(config.experiment.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
+    persist_job_start(config)
     if config.source_path is not None:
         shutil.copy2(config.source_path, output_dir / "drift_config.yml")
 
@@ -509,4 +511,5 @@ def run_drift(
     )
     summary["mlflow_run_id"] = tracking.run_id
     write_json(report_path, summary)
+    persist_job_end(output_dir)
     return summary

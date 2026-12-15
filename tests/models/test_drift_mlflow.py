@@ -164,7 +164,7 @@ def test_drift_cli_exit_codes(drift_env, mlflow_env):
         scores_file=drift_env["scores_path"],
         preds_file=drift_env["preds_path"],
     )
-    assert drift_main(["--config", str(ok_cfg)]) == 0
+    assert drift_main(["--config", str(ok_cfg), "--allow-dirty"]) == 0
 
     shifted = np.clip(drift_env["scores"] + 0.4, 0.0, 1.0)
     bad_preds = np.concatenate(
@@ -179,7 +179,7 @@ def test_drift_cli_exit_codes(drift_env, mlflow_env):
         preds_file=preds_path,
         max_psi=0.05,
     )
-    assert drift_main(["--config", str(bad_cfg)]) == 1
+    assert drift_main(["--config", str(bad_cfg), "--allow-dirty"]) == 1
 
 
 def test_load_drift_config_requires_current(tmp_path: Path):
@@ -202,13 +202,16 @@ def test_load_drift_config_requires_current(tmp_path: Path):
         load_drift_config(path)
 
 
-def test_load_drift_config_embedding_model_pretrained(tmp_path: Path):
+def test_load_drift_config_embedding_model_pretrained(
+    tmp_path: Path, catalog_db: Path
+):
     from models.validation.drift_config import embedding_model_identity
+    from tests.models.conftest import register_folder_dataset
 
     path = tmp_path / "emb.yml"
-    # Minimal image_folder so resolve_dataset_root accepts the eval block.
     root = tmp_path / "imgs"
     (root / "c0").mkdir(parents=True)
+    dataset_id = register_folder_dataset(root, "drift_folder")
     path.write_text(
         yaml.dump(
             {
@@ -220,11 +223,7 @@ def test_load_drift_config_embedding_model_pretrained(tmp_path: Path):
                 },
                 "current": {
                     "eval": {
-                        "dataset": {
-                            "name": "image_folder",
-                            "root": str(root),
-                            "split": "val",
-                        },
+                        "dataset": {"dataset_id": dataset_id, "split": "val"},
                         "transforms": {
                             "name": "imagenet_classify",
                             "version": "1",

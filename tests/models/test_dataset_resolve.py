@@ -139,7 +139,7 @@ def test_train_yaml_slug_loads_when_seeded(catalog_db: Path) -> None:
     assert Path(yolo.data.yolo_data_yaml).name == "data.yaml"
 
 
-def test_validate_yaml_slug_loads_when_seeded(catalog_db: Path) -> None:
+def test_validate_yaml_dataset_id_loads_when_seeded(catalog_db: Path) -> None:
     with get_session() as session:
         from tests.models.conftest import ensure_default_dataset_roots
 

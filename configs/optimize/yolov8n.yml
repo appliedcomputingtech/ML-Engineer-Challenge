@@ -19,8 +19,9 @@ export:
   opset: 18
 
 calibration:
-  # Built by: python scripts/download_datasets.py --dataset coco_sample --data-dir datasets
-  yolo_data_yaml: datasets/coco-sample/data.yaml
+  dataset:
+    dataset_id: 53a60c63-3ada-5da1-a53a-a3e4c64a8144  # coco_sample@1
+    split: val
   max_batches: 50
 
 tensorrt:

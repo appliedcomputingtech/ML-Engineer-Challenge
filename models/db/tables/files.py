@@ -12,18 +12,24 @@ from sqlmodel import Field, SQLModel
 FILE_KINDS = frozenset(
     {
         "training_config",
+        "job_config",
         "resolved_config",
         "manifest",
         "weights",
         "recipe",
+        "export",
+        "report",
     }
 )
 FileKind = Literal[
     "training_config",
+    "job_config",
     "resolved_config",
     "manifest",
     "weights",
     "recipe",
+    "export",
+    "report",
 ]
 
 _KIND_SQL_LIST = ", ".join(f"'{kind}'" for kind in sorted(FILE_KINDS))

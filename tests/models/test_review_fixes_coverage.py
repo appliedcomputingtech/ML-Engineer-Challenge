@@ -294,7 +294,7 @@ def test_yolo_trainer_rejects_reserved_kwargs(tmp_path: Path) -> None:
         train_yolo(config)
 
 
-def test_validate_identity_helpers(tmp_path: Path) -> None:
+def test_validate_identity_helpers(tmp_path: Path, catalog_db: Path) -> None:
     assert _has_pinned_model_identity(
         ValidateModelConfig(
             architecture="resnet",
@@ -322,6 +322,9 @@ def test_validate_identity_helpers(tmp_path: Path) -> None:
     data_root = tmp_path / "images"
     (data_root / "a").mkdir(parents=True)
     Image.new("RGB", (16, 16), color=(1, 2, 3)).save(data_root / "a" / "0.png")
+    from tests.models.conftest import register_folder_dataset
+
+    dataset_id = register_folder_dataset(data_root, "review_folder")
     cfg = tmp_path / "val.yml"
     cfg.write_text(
         "experiment: {name: v, output_dir: " + str(tmp_path / "o") + "}\n"
@@ -332,8 +335,7 @@ def test_validate_identity_helpers(tmp_path: Path) -> None:
         "  mlflow_model_uri: catalog:demo/production_ready\n"
         "eval:\n"
         "  dataset:\n"
-        "    name: image_folder\n"
-        f"    root: {data_root}\n"
+        f"    dataset_id: {dataset_id}\n"
         "    split: val\n"
         "  transforms:\n"
         "    name: imagenet_classify\n"

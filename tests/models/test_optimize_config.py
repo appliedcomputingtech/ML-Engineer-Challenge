@@ -192,7 +192,7 @@ def test_load_optimize_config_yolo_requires_data_yaml_for_int8(tmp_path: Path):
         "calibration": {},
     }
     path = _write_optimize_yaml(tmp_path / "opt.yml", cfg)
-    with pytest.raises(ValueError, match="yolo_data_yaml"):
+    with pytest.raises(ValueError, match="dataset_id"):
         load_optimize_config(path)
 
 
@@ -257,11 +257,18 @@ def test_load_optimize_config_rejects_nonpositive_image_size(tmp_path: Path):
         load_optimize_config(path)
 
 
-def test_load_optimize_config_yolo_int8_with_data_yaml(tmp_path: Path):
+def test_load_optimize_config_yolo_int8_with_data_yaml(
+    tmp_path: Path, catalog_db: Path
+):
+    from tests.models.conftest import register_yolo_dataset
+
     weights = tmp_path / "best.pt"
     weights.write_bytes(b"fake")
-    data_yaml = tmp_path / "data.yaml"
+    yolo_root = tmp_path / "yolo_ds"
+    yolo_root.mkdir()
+    data_yaml = yolo_root / "data.yaml"
     data_yaml.write_text("path: .\ntrain: images\nval: images\nnames: {0: a}\n")
+    dataset_id = register_yolo_dataset(yolo_root, "opt_yolo")
     cfg = {
         "experiment": {"name": "yolo_opt", "output_dir": str(tmp_path / "out")},
         "model": _model(
@@ -270,7 +277,7 @@ def test_load_optimize_config_yolo_int8_with_data_yaml(tmp_path: Path):
             weights_path=str(weights),
         ),
         "export": {"formats": ["onnx", "onnx_int8"]},
-        "calibration": {"yolo_data_yaml": str(data_yaml)},
+        "calibration": {"dataset": {"dataset_id": dataset_id, "split": "val"}},
     }
     path = _write_optimize_yaml(tmp_path / "opt.yml", cfg)
     loaded = load_optimize_config(path)
@@ -279,11 +286,16 @@ def test_load_optimize_config_yolo_int8_with_data_yaml(tmp_path: Path):
     assert loaded.calibration.yolo_data_yaml == str(data_yaml.resolve())
 
 
-def test_load_optimize_config_classifier_int8_with_image_folder(tmp_path: Path):
+def test_load_optimize_config_classifier_int8_with_image_folder(
+    tmp_path: Path, catalog_db: Path
+):
+    from tests.models.conftest import register_folder_dataset
+
     weights = tmp_path / "best.pt"
     weights.write_bytes(b"fake")
     calib_root = tmp_path / "calib"
     (calib_root / "class_a").mkdir(parents=True)
+    dataset_id = register_folder_dataset(calib_root, "opt_int8_folder")
     cfg = {
         "experiment": {"name": "opt", "output_dir": str(tmp_path / "out")},
         "model": _model(
@@ -294,11 +306,7 @@ def test_load_optimize_config_classifier_int8_with_image_folder(tmp_path: Path):
         ),
         "export": {"formats": ["onnx_int8"]},
         "calibration": {
-            "dataset": {
-                "name": "image_folder",
-                "root": str(calib_root),
-                "split": "val",
-            },
+            "dataset": {"dataset_id": dataset_id, "split": "val"},
             "transforms": {"name": "imagenet_classify", "version": "1"},
             "max_batches": 2,
         },

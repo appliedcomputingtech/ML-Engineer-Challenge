@@ -15,9 +15,17 @@ import yaml
 from models.architectures.efficientnet import _EFFICIENTNET_BUILDERS
 from models.architectures.resnet import _RESNET_BUILDERS
 from models.architectures.yolo import _YOLO_VARIANTS
-from models.data.resolve import materialize_dataset_spec, parse_dataset_mapping
 from models.data.specs import DatasetSpec
 from models.data.transforms import resolve_config_recipe_pin
+from models.job_config import (
+    JOB_DATASET_KEYS,
+    MLFLOW_MODEL_KEYS,
+    materialize_job_dataset,
+    optional_mapping,
+    reject_unknown_keys,
+    require_job_dataset,
+    resolve_yolo_dataset,
+)
 from models.optimization.formats import (
     DEFAULT_FORMATS,
     INT8_FORMATS,
@@ -28,7 +36,17 @@ from models.training.config import _reject_disabled_mlflow
 _CLASSIFY_ARCHITECTURES = frozenset({"resnet", "efficientnet"})
 _DETECT_ARCHITECTURES = frozenset({"yolo"})
 _SUPPORTED_ARCHITECTURES = _CLASSIFY_ARCHITECTURES | _DETECT_ARCHITECTURES
-_SUPPORTED_DATASET_NAMES = frozenset({"cifar100", "tiny_imagenet", "image_folder"})
+_TOP_LEVEL_KEYS = frozenset(
+    {"experiment", "model", "export", "calibration", "tensorrt", "mlflow"}
+)
+_EXPERIMENT_KEYS = frozenset({"name", "output_dir"})
+_EXPORT_KEYS = frozenset({"formats", "image_size", "batch_size", "opset"})
+_CLASSIFY_CALIB_KEYS = frozenset(
+    {"dataset", "transforms", "max_batches", "num_workers"}
+)
+_DETECT_CALIB_KEYS = frozenset({"dataset", "max_batches"})
+_TENSORRT_KEYS = frozenset({"workspace_gb"})
+_MLFLOW_KEYS = frozenset({"enabled"})
 
 
 @dataclass
@@ -87,8 +105,10 @@ class ClassifyCalibrationConfig:
 
 @dataclass
 class DetectCalibrationConfig:
-    """Calibration data for YOLO int8 exports."""
+    """Calibration data for YOLO int8 exports, resolved from ``dataset_id``."""
 
+    dataset: DatasetSpec | None = None
+    dataset_id: str | None = None
     yolo_data_yaml: str | None = None
     max_batches: int = 50
 
@@ -231,6 +251,39 @@ def _parse_mlflow_model_fields(model_raw: dict[str, Any]) -> dict[str, str | Non
     }
 
 
+def _reject_optimize_keys(raw: dict[str, Any], *, detect: bool) -> None:
+    """Reject unknown optimize YAML keys before catalog lookup."""
+    reject_unknown_keys(raw, _TOP_LEVEL_KEYS, path="config")
+    experiment = optional_mapping(raw, "experiment", path="config")
+    if experiment is not None:
+        reject_unknown_keys(experiment, _EXPERIMENT_KEYS, path="experiment")
+    model = optional_mapping(raw, "model", path="config") or {}
+    reject_unknown_keys(model, MLFLOW_MODEL_KEYS, path="model")
+    export = optional_mapping(raw, "export", path="config")
+    if export is not None:
+        reject_unknown_keys(export, _EXPORT_KEYS, path="export")
+    calib = optional_mapping(raw, "calibration", path="config") or {}
+    reject_unknown_keys(
+        calib,
+        _DETECT_CALIB_KEYS if detect else _CLASSIFY_CALIB_KEYS,
+        path="calibration",
+    )
+    dataset = calib.get("dataset")
+    if isinstance(dataset, dict):
+        reject_unknown_keys(dataset, JOB_DATASET_KEYS, path="calibration.dataset")
+    transforms = calib.get("transforms")
+    if isinstance(transforms, dict):
+        reject_unknown_keys(
+            transforms, frozenset({"name", "version"}), path="calibration.transforms"
+        )
+    trt = optional_mapping(raw, "tensorrt", path="config")
+    if trt is not None:
+        reject_unknown_keys(trt, _TENSORRT_KEYS, path="tensorrt")
+    mlflow = optional_mapping(raw, "mlflow", path="config")
+    if mlflow is not None:
+        reject_unknown_keys(mlflow, _MLFLOW_KEYS, path="mlflow")
+
+
 def _parse_classify_calibration(
     calib_raw: dict[str, Any], formats: list[str]
 ) -> ClassifyCalibrationConfig:
@@ -242,18 +295,8 @@ def _parse_classify_calibration(
 
     if needs_calib:
         ds_raw = calib_raw.get("dataset")
-        if not isinstance(ds_raw, dict):
-            raise ValueError(
-                "calibration.dataset is required for classifier int8 exports"
-            )
-        parsed = parse_dataset_mapping(ds_raw, "val")
-        if parsed.name and parsed.name not in _SUPPORTED_DATASET_NAMES:
-            if not (parsed.dataset_id or parsed.slug):
-                raise ValueError(
-                    f"Unsupported calibration dataset '{parsed.name}'. "
-                    f"Choose from {sorted(_SUPPORTED_DATASET_NAMES)}"
-                )
-        dataset_spec = materialize_dataset_spec(parsed, require_exists=True)
+        spec = require_job_dataset(ds_raw, role="calibration.dataset")
+        dataset_spec = materialize_job_dataset(spec, require_exists=True)
         transforms_name, transforms_version, transforms_recipe = (
             resolve_config_recipe_pin(calib_raw, field="calibration")
         )
@@ -274,20 +317,18 @@ def _parse_detect_calibration(
     needs_calib = bool(set(formats) & INT8_FORMATS)
     yolo_data_yaml: str | None = None
 
+    dataset_spec: DatasetSpec | None = None
+    dataset_id: str | None = None
     if needs_calib:
-        yolo_data_yaml = calib_raw.get("yolo_data_yaml")
-        if not yolo_data_yaml:
-            raise ValueError(
-                "calibration.yolo_data_yaml is required for YOLO int8 exports"
-            )
-        yolo_path = Path(str(yolo_data_yaml))
-        if not yolo_path.exists():
-            raise FileNotFoundError(
-                f"calibration.yolo_data_yaml not found: {yolo_path}"
-            )
-        yolo_data_yaml = str(yolo_path.resolve())
+        spec = require_job_dataset(calib_raw.get("dataset"), role="calibration.dataset")
+        dataset_spec, yolo_data_yaml = resolve_yolo_dataset(
+            spec, role="calibration.dataset"
+        )
+        dataset_id = dataset_spec.dataset_id
 
     return DetectCalibrationConfig(
+        dataset=dataset_spec,
+        dataset_id=dataset_id,
         yolo_data_yaml=yolo_data_yaml,
         max_batches=int(calib_raw.get("max_batches", 50)),
     )
@@ -345,6 +386,7 @@ def load_optimize_config(
         }
 
     architecture = str(model_raw.get("architecture", "")).lower()
+    _reject_optimize_keys(raw, detect=architecture in _DETECT_ARCHITECTURES)
     if architecture not in _SUPPORTED_ARCHITECTURES:
         raise ValueError(
             f"Unsupported architecture '{architecture}'. "

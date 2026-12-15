@@ -79,7 +79,9 @@ def _ensure_sqlite_file_checks(engine: Engine) -> None:
             text("SELECT sql FROM sqlite_master WHERE type='table' AND name='files'")
         ).first()
         table_sql = (row[0] if row is not None else "") or ""
-        if all(name in table_sql for name in _FILE_CHECK_NAMES):
+        if all(name in table_sql for name in _FILE_CHECK_NAMES) and all(
+            f"'{kind}'" in table_sql for kind in FILE_KINDS
+        ):
             return
         conn.execute(text("DROP TRIGGER IF EXISTS files_no_update"))
         conn.execute(text("DROP TRIGGER IF EXISTS files_no_delete"))
@@ -141,14 +143,18 @@ def _ensure_postgres_file_checks(engine: Engine) -> None:
     }
     with engine.begin() as conn:
         existing = {
-            row[0]
+            row[0]: row[1]
             for row in conn.execute(
                 text(
-                    "SELECT conname FROM pg_constraint "
+                    "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
                     "WHERE conrelid = 'files'::regclass"
                 )
             )
         }
+        kind_def = existing.get("ck_files_kind") or ""
+        if kind_def and not all(f"'{kind}'" in kind_def for kind in FILE_KINDS):
+            conn.execute(text("ALTER TABLE files DROP CONSTRAINT ck_files_kind"))
+            existing.pop("ck_files_kind", None)
         for name, statement in statements.items():
             if name not in existing:
                 conn.execute(text(statement))

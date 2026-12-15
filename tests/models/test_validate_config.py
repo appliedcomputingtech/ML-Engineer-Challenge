@@ -12,6 +12,7 @@ from models.validation.config import (
     apply_model_uri_override,
     load_validate_config,
 )
+from tests.models.conftest import register_folder_dataset
 
 
 def _write_image_folder(root: Path) -> Path:
@@ -26,8 +27,9 @@ def _write_image_folder(root: Path) -> Path:
     return root
 
 
-def test_load_classify_validate_config(tmp_path: Path):
+def test_load_classify_validate_config(tmp_path: Path, catalog_db: Path):
     data_root = _write_image_folder(tmp_path / "images")
+    dataset_id = register_folder_dataset(data_root, "val_folder")
     cfg_path = tmp_path / "validate.yml"
     cfg_path.write_text(
         yaml.dump(
@@ -44,11 +46,7 @@ def test_load_classify_validate_config(tmp_path: Path):
                 },
                 "artifacts": ["pytorch"],
                 "eval": {
-                    "dataset": {
-                        "name": "image_folder",
-                        "root": str(data_root),
-                        "split": "val",
-                    },
+                    "dataset": {"dataset_id": dataset_id, "split": "val"},
                     "transforms": {"name": "imagenet_classify", "version": "1"},
                     "image_size": 64,
                     "batch_size": 2,
@@ -67,8 +65,9 @@ def test_load_classify_validate_config(tmp_path: Path):
     assert config.promote_production_ready is False
 
 
-def test_promote_requires_pinned_model_identity(tmp_path: Path):
+def test_promote_requires_pinned_model_identity(tmp_path: Path, catalog_db: Path):
     data_root = _write_image_folder(tmp_path / "images")
+    dataset_id = register_folder_dataset(data_root, "val_promote")
     cfg_path = tmp_path / "unpinned.yml"
     cfg_path.write_text(
         yaml.dump(
@@ -81,11 +80,7 @@ def test_promote_requires_pinned_model_identity(tmp_path: Path):
                     "mlflow_model_name": "demo",
                 },
                 "eval": {
-                    "dataset": {
-                        "name": "image_folder",
-                        "root": str(data_root),
-                        "split": "val",
-                    },
+                    "dataset": {"dataset_id": dataset_id, "split": "val"},
                     "transforms": {"name": "imagenet_classify", "version": "1"},
                 },
                 "promote_production_ready": True,
@@ -96,8 +91,9 @@ def test_promote_requires_pinned_model_identity(tmp_path: Path):
         load_validate_config(cfg_path)
 
 
-def test_load_requires_mlflow_identity(tmp_path: Path):
+def test_load_requires_mlflow_identity(tmp_path: Path, catalog_db: Path):
     data_root = _write_image_folder(tmp_path / "images")
+    dataset_id = register_folder_dataset(data_root, "val_identity")
     cfg_path = tmp_path / "bad.yml"
     cfg_path.write_text(
         yaml.dump(
@@ -109,11 +105,7 @@ def test_load_requires_mlflow_identity(tmp_path: Path):
                     "num_classes": 2,
                 },
                 "eval": {
-                    "dataset": {
-                        "name": "image_folder",
-                        "root": str(data_root),
-                        "split": "val",
-                    }
+                    "dataset": {"dataset_id": dataset_id, "split": "val"}
                 },
             }
         )
@@ -122,8 +114,9 @@ def test_load_requires_mlflow_identity(tmp_path: Path):
         load_validate_config(cfg_path)
 
 
-def test_apply_model_uri_override(tmp_path: Path):
+def test_apply_model_uri_override(tmp_path: Path, catalog_db: Path):
     data_root = _write_image_folder(tmp_path / "images")
+    dataset_id = register_folder_dataset(data_root, "val_override")
     cfg_path = tmp_path / "validate.yml"
     cfg_path.write_text(
         yaml.dump(
@@ -137,11 +130,7 @@ def test_apply_model_uri_override(tmp_path: Path):
                     "mlflow_model_version": "1",
                 },
                 "eval": {
-                    "dataset": {
-                        "name": "image_folder",
-                        "root": str(data_root),
-                        "split": "val",
-                    },
+                    "dataset": {"dataset_id": dataset_id, "split": "val"},
                     "transforms": {"name": "imagenet_classify", "version": "1"},
                 },
             }

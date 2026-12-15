@@ -13,6 +13,10 @@ from PIL import Image
 
 from models.ab_test import main as ab_main
 from models.architectures.efficientnet import EfficientNetModel
+from models.db.catalog_models import register_trained_model
+from models.db.repositories.models import set_alias as catalog_set_alias
+from models.db.resolve_model import resolve_model
+from models.db.session import get_session
 from models.mlflow_tracking.client import configure_mlflow, log_artifact, start_run
 from models.mlflow_tracking.lineage import (
     ALIAS_CHALLENGER,
@@ -20,10 +24,6 @@ from models.mlflow_tracking.lineage import (
     CHECKPOINT_ARTIFACT_PATH,
     STAGE_AB_TEST,
 )
-from models.db.catalog_models import register_trained_model
-from models.db.resolve_model import resolve_model
-from models.db.session import get_session
-from models.db.repositories.models import set_alias as catalog_set_alias
 from models.mlflow_tracking.registry import register_checkpoint
 from models.mlflow_tracking.search import search_runs_by_stage
 from models.training.config import DatasetSpec
@@ -68,6 +68,9 @@ def _register_ckpt(tmp_path: Path, name: str) -> tuple[str, Path]:
 def ab_setup(tmp_path: Path, mlflow_env: Path, catalog_db: Path):
     configure_mlflow()
     data_root = _write_image_folder(tmp_path / "images")
+    from tests.models.conftest import register_folder_dataset
+
+    dataset_id = register_folder_dataset(data_root, "ab_mlflow_folder")
     # Two versions under the same registered name.
     uri_v1, ckpt1 = _register_ckpt(tmp_path, "ab_demo")
     model = EfficientNetModel(
@@ -133,11 +136,7 @@ def ab_setup(tmp_path: Path, mlflow_env: Path, catalog_db: Path):
                     "baseline": {"mlflow_model_uri": uri_v1},
                     "candidate": {"mlflow_model_uri": uri_v2},
                     "eval": {
-                        "dataset": {
-                            "name": "image_folder",
-                            "root": str(data_root),
-                            "split": "val",
-                        },
+                        "dataset": {"dataset_id": dataset_id, "split": "val"},
                         "transforms": {
                             "name": "imagenet_classify",
                             "version": "1",
@@ -165,8 +164,11 @@ def ab_setup(tmp_path: Path, mlflow_env: Path, catalog_db: Path):
     }
 
 
-def test_load_ab_config_shared_name(tmp_path: Path):
+def test_load_ab_config_shared_name(tmp_path: Path, catalog_db: Path):
     data_root = _write_image_folder(tmp_path / "images")
+    from tests.models.conftest import register_folder_dataset
+
+    dataset_id = register_folder_dataset(data_root, "ab_shared")
     path = tmp_path / "ab.yml"
     path.write_text(
         yaml.dump(
@@ -181,11 +183,7 @@ def test_load_ab_config_shared_name(tmp_path: Path):
                 "baseline": {},
                 "candidate": {},
                 "eval": {
-                    "dataset": {
-                        "name": "image_folder",
-                        "root": str(data_root),
-                        "split": "val",
-                    },
+                    "dataset": {"dataset_id": dataset_id, "split": "val"},
                     "transforms": {"name": "imagenet_classify", "version": "1"},
                 },
             }
@@ -198,8 +196,11 @@ def test_load_ab_config_shared_name(tmp_path: Path):
     assert cfg.promote is False
 
 
-def test_load_ab_config_shared_name_with_versions(tmp_path: Path):
+def test_load_ab_config_shared_name_with_versions(tmp_path: Path, catalog_db: Path):
     data_root = _write_image_folder(tmp_path / "images")
+    from tests.models.conftest import register_folder_dataset
+
+    dataset_id = register_folder_dataset(data_root, "ab_versions")
     path = tmp_path / "ab_versions.yml"
     path.write_text(
         yaml.dump(
@@ -214,11 +215,7 @@ def test_load_ab_config_shared_name_with_versions(tmp_path: Path):
                 "baseline": {"mlflow_model_version": 1},
                 "candidate": {"mlflow_model_version": 2},
                 "eval": {
-                    "dataset": {
-                        "name": "image_folder",
-                        "root": str(data_root),
-                        "split": "val",
-                    },
+                    "dataset": {"dataset_id": dataset_id, "split": "val"},
                     "transforms": {"name": "imagenet_classify", "version": "1"},
                 },
             }
@@ -338,5 +335,11 @@ def test_ab_cli_exit_codes(ab_setup, mlflow_env, catalog_db):
         reasons=["x"],
     )
     with patch("models.validation.ab_pipeline.decide_winner", return_value=lose):
-        code = ab_main(["--config", str(ab_setup["write_cfg"](promote=False))])
+        code = ab_main(
+            [
+                "--config",
+                str(ab_setup["write_cfg"](promote=False)),
+                "--allow-dirty",
+            ]
+        )
     assert code == 1

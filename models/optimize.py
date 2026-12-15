@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 
+from models.job_lineage import inspect_job_git
 from models.optimization.benchmark import format_benchmark_report
 from models.optimization.pipeline import optimize_from_path
 
@@ -38,12 +39,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "Overrides model.weights_path / model.mlflow_* in the YAML."
         ),
     )
+    parser.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="Allow a dirty git tree. Dirty trees store reproducible=false.",
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     """Load optimize config and run the export pipeline."""
     args = parse_args(argv)
+    if inspect_job_git(allow_dirty=args.allow_dirty) is None:
+        print(
+            "Refusing to run on a dirty git tree. Commit changes or pass --allow-dirty."
+        )
+        return 1
     summary = optimize_from_path(args.config, model_uri=args.model_uri)
 
     print("Optimization complete.")

@@ -170,13 +170,14 @@ def test_ort_calibration_reader_limits_batches():
 
 
 def test_classifier_int8_path_with_mocked_quantize(
-    tmp_path: Path, tiny_checkpoint: Path, mlflow_env: Path
+    tmp_path: Path, tiny_checkpoint: Path, mlflow_env: Path, catalog_db: Path
 ):
-    from tests.models.conftest import register_local_checkpoint
+    from tests.models.conftest import register_folder_dataset, register_local_checkpoint
 
     model_uri = register_local_checkpoint("eff_int8_export", tiny_checkpoint)
     calib_root = tmp_path / "calib"
     (calib_root / "class_a").mkdir(parents=True)
+    dataset_id = register_folder_dataset(calib_root, "export_int8_folder")
     cfg = {
         "experiment": {"name": "eff_int8", "output_dir": str(tmp_path / "out")},
         "model": {
@@ -192,14 +193,9 @@ def test_classifier_int8_path_with_mocked_quantize(
             "batch_size": 1,
         },
         "calibration": {
-            "dataset": {
-                "name": "image_folder",
-                "root": str(calib_root),
-                "split": "val",
-            },
+            "dataset": {"dataset_id": dataset_id, "split": "val"},
             "transforms": {"name": "imagenet_classify", "version": "1"},
             "max_batches": 1,
-            "batch_size": 1,
             "num_workers": 0,
         },
     }

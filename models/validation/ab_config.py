@@ -11,9 +11,17 @@ import yaml
 from models.architectures.efficientnet import _EFFICIENTNET_BUILDERS
 from models.architectures.resnet import _RESNET_BUILDERS
 from models.architectures.yolo import _YOLO_VARIANTS
-from models.data.resolve import materialize_dataset_spec
-from models.data.specs import DatasetSpec
 from models.data.transforms import resolve_config_recipe_pin
+from models.job_config import (
+    AB_SIDE_KEYS,
+    GATE_KEYS,
+    materialize_job_dataset,
+    optional_mapping,
+    reject_eval_keys,
+    reject_unknown_keys,
+    require_job_dataset,
+    resolve_yolo_dataset,
+)
 from models.training.config import _reject_disabled_mlflow
 from models.validation.config import (
     ValidateEvalConfig,
@@ -24,6 +32,45 @@ from models.validation.gates import GateThresholds
 
 _CLASSIFY = frozenset({"resnet", "efficientnet"})
 _DETECT = frozenset({"yolo"})
+_TOP_LEVEL_KEYS = frozenset(
+    {
+        "experiment",
+        "model",
+        "baseline",
+        "candidate",
+        "eval",
+        "gates",
+        "alpha",
+        "bootstrap_resamples",
+        "promote",
+        "mlflow",
+    }
+)
+_EXPERIMENT_KEYS = frozenset({"name", "output_dir", "device"})
+_MODEL_KEYS = frozenset({"architecture", "variant", "num_classes", "mlflow_model_name"})
+_MLFLOW_KEYS = frozenset({"enabled"})
+
+
+def _reject_ab_keys(raw: dict[str, Any], *, detection: bool) -> None:
+    """Reject unknown A/B YAML keys before catalog lookup."""
+    reject_unknown_keys(raw, _TOP_LEVEL_KEYS, path="config")
+    experiment = optional_mapping(raw, "experiment", path="config")
+    if experiment is not None:
+        reject_unknown_keys(experiment, _EXPERIMENT_KEYS, path="experiment")
+    model = optional_mapping(raw, "model", path="config") or {}
+    reject_unknown_keys(model, _MODEL_KEYS, path="model")
+    for side in ("baseline", "candidate"):
+        mapping = optional_mapping(raw, side, path="config") or {}
+        reject_unknown_keys(mapping, AB_SIDE_KEYS, path=side)
+    eval_raw = optional_mapping(raw, "eval", path="config")
+    if eval_raw is not None:
+        reject_eval_keys(eval_raw, detection=detection, path="eval")
+    gates = optional_mapping(raw, "gates", path="config")
+    if gates is not None:
+        reject_unknown_keys(gates, GATE_KEYS, path="gates")
+    mlflow = optional_mapping(raw, "mlflow", path="config")
+    if mlflow is not None:
+        reject_unknown_keys(mlflow, _MLFLOW_KEYS, path="mlflow")
 
 
 @dataclass
@@ -138,25 +185,18 @@ def _parse_eval(raw: Any, *, detection: bool) -> ValidateEvalConfig:
     data = _require_mapping(raw, "eval")
     max_batches = data.get("max_batches")
     if detection:
-        yolo_yaml = data.get("yolo_data_yaml")
-        if not yolo_yaml:
-            raise ValueError("Detection A/B configs require eval.yolo_data_yaml")
-        if data.get("dataset") is not None:
-            dataset = materialize_dataset_spec(
-                _parse_dataset_spec(data["dataset"], "eval")
-            )
-        else:
-            dataset = DatasetSpec(name="image_folder", root=None, split="val")
+        spec = require_job_dataset(data.get("dataset"), role="eval.dataset")
+        dataset, yolo_yaml = resolve_yolo_dataset(spec, role="eval.dataset")
         return ValidateEvalConfig(
             dataset=dataset,
             image_size=int(data.get("image_size") or 640),
             batch_size=int(data.get("batch_size") or 16),
             num_workers=_int_with_default(data.get("num_workers"), 4),
             max_batches=int(max_batches) if max_batches is not None else None,
-            yolo_data_yaml=str(yolo_yaml),
+            yolo_data_yaml=yolo_yaml,
         )
 
-    dataset = materialize_dataset_spec(_parse_dataset_spec(data.get("dataset"), "eval"))
+    dataset = materialize_job_dataset(_parse_dataset_spec(data.get("dataset"), "eval"))
     name, version, recipe_path = resolve_config_recipe_pin(data, field="eval")
     return ValidateEvalConfig(
         dataset=dataset,
@@ -187,6 +227,7 @@ def load_ab_test_config(path: str | Path) -> ABTestConfig:
 
     model_raw = _require_mapping(data.get("model"), "model")
     architecture = str(model_raw.get("architecture") or "").strip().lower()
+    _reject_ab_keys(data, detection=architecture in _DETECT)
     variant = str(model_raw.get("variant") or "").strip()
     if architecture in _CLASSIFY:
         if architecture == "resnet" and variant not in _RESNET_BUILDERS:

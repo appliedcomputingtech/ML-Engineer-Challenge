@@ -23,9 +23,7 @@ artifacts: [pytorch, onnx, onnx_int8]
 
 eval:
   dataset:
-    # Catalog ref (make dataset-seed). Or use name + root path fallback.
-    slug: tiny_imagenet
-    version: "1"
+    dataset_id: 47f264f7-d233-5300-8efc-0dce8835673b  # tiny_imagenet@1
     split: val
   transforms:
     name: imagenet_classify

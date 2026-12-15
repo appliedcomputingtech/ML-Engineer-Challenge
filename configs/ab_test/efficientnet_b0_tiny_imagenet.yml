@@ -19,8 +19,7 @@ candidate:
 
 eval:
   dataset:
-    name: tiny_imagenet
-    root: datasets/tiny-imagenet-200/tiny-imagenet-200
+    dataset_id: 47f264f7-d233-5300-8efc-0dce8835673b  # tiny_imagenet@1
     split: val
   transforms:
     name: imagenet_classify

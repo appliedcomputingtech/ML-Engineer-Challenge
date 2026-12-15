@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 
+from models.job_lineage import persist_job_end, persist_job_start
 from models.mlflow_tracking.lineage import (
     MODEL_TYPE_CLASSIFICATION,
     MODEL_TYPE_DETECTION,
@@ -225,6 +226,7 @@ def run_validate(
     """
     output_dir = Path(config.experiment.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
+    persist_job_start(config)
     if config.source_path is not None:
         shutil.copy2(config.source_path, output_dir / "validate_config.yml")
 
@@ -385,4 +387,5 @@ def run_validate(
         summary["production_ready_uri"] = promoted.catalog_uri
         summary["alias"] = promoted.alias
 
+    persist_job_end(output_dir)
     return summary

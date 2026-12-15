@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from models.job_lineage import persist_job_end, persist_job_start
 from models.mlflow_tracking.lineage import (
     MODEL_TYPE_CLASSIFICATION,
     MODEL_TYPE_DETECTION,
@@ -209,6 +210,7 @@ def run_optimize(config: OptimizeConfig) -> dict[str, Any]:
     output_dir = Path(config.experiment.output_dir)
     export_dir = output_dir / "export"
     export_dir.mkdir(parents=True, exist_ok=True)
+    persist_job_start(config)
 
     if config.source_path is not None and config.source_path.exists():
         shutil.copy2(config.source_path, export_dir / "optimize_config.yml")
@@ -258,6 +260,7 @@ def run_optimize(config: OptimizeConfig) -> dict[str, Any]:
         summary.update(mlflow_info)
         print(f"MLflow optimize run logged: run_id={mlflow_info['mlflow_run_id']}")
 
+    persist_job_end(output_dir)
     return summary
 
 

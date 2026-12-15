@@ -40,6 +40,9 @@ def tiny_validate_setup(tmp_path: Path, mlflow_env: Path, catalog_db: Path):
     """Register a tiny EfficientNet in MLflow + Postgres catalog."""
     configure_mlflow()
     data_root = _write_image_folder(tmp_path / "images")
+    from tests.models.conftest import register_folder_dataset
+
+    dataset_id = register_folder_dataset(data_root, "val_mlflow_folder")
     model = EfficientNetModel(
         variant="efficientnet_b0",
         num_classes=2,
@@ -89,11 +92,7 @@ def tiny_validate_setup(tmp_path: Path, mlflow_env: Path, catalog_db: Path):
                     },
                     "artifacts": ["pytorch"],
                     "eval": {
-                        "dataset": {
-                            "name": "image_folder",
-                            "root": str(data_root),
-                            "split": "val",
-                        },
+                        "dataset": {"dataset_id": dataset_id, "split": "val"},
                         "transforms": {
                             "name": "imagenet_classify",
                             "version": "1",
@@ -163,8 +162,8 @@ def test_validate_fail_does_not_set_production_ready(
 def test_validate_cli_exit_codes(tiny_validate_setup, mlflow_env, catalog_db):
     pass_cfg = tiny_validate_setup["write_cfg"](min_top1=0.0)
     fail_cfg = tiny_validate_setup["write_cfg"](min_top1=0.999)
-    assert validate_main(["--config", str(pass_cfg)]) == 0
-    assert validate_main(["--config", str(fail_cfg)]) == 1
+    assert validate_main(["--config", str(pass_cfg), "--allow-dirty"]) == 0
+    assert validate_main(["--config", str(fail_cfg), "--allow-dirty"]) == 1
 
 
 def test_validate_promote_disabled_skips_alias(

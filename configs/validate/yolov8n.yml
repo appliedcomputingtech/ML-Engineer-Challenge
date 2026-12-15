@@ -14,7 +14,9 @@ model:
 artifacts: [pytorch]
 
 eval:
-  yolo_data_yaml: datasets/coco_sample/data.yaml
+  dataset:
+    dataset_id: 53a60c63-3ada-5da1-a53a-a3e4c64a8144  # coco_sample@1
+    split: val
   image_size: 640
   batch_size: 8
   num_workers: 2
